@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './repo'
 import { signOut, useSession } from './session'
 import { supabaseApi } from './supabaseRepo'
-import type { PlanTier, Profile, Supplier } from './types'
+import type { DiscoveryResponse, PlanTier, Profile, Supplier } from './types'
 
 // ---- 套餐 → 功能放权（后端 RLS 用同一张 plan_features 表再卡一道）----
 export const PLAN_FEATURES: Record<PlanTier, string[]> = {
@@ -54,6 +54,17 @@ export const useSignOut = () => useMutation({ mutationFn: () => signOut() })
 export const useCategories = () =>
   useQuery({ queryKey: ['categories'], queryFn: () => api.getCategories() })
 
+export const useCreateCategory = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Parameters<typeof api.createCategory>[0]) => api.createCategory(input),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ['categories'] }),
+      qc.invalidateQueries({ queryKey: ['total-spend'] }),
+    ]),
+  })
+}
+
 export const useTotalSpend = () =>
   useQuery({ queryKey: ['total-spend'], queryFn: () => api.getTotalSpend() })
 
@@ -102,7 +113,7 @@ export const useSaveRfp = () => {
 export const useAddToShortlist = () => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { supplierId: string; categoryId: string }) => api.addToShortlist(v.supplierId, v.categoryId),
+    mutationFn: (v: { supplierId: string; categoryId: string | null }) => api.addToShortlist(v.supplierId, v.categoryId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['shortlist'] }),
   })
 }
@@ -112,6 +123,9 @@ export const useDiscovery = () =>
 
 export const useBenchmarks = (categoryId?: string) =>
   useQuery({ queryKey: ['benchmarks', categoryId], queryFn: () => api.getBenchmarks(categoryId ?? ''), enabled: Boolean(categoryId) })
+
+export const useCostBreakdown = (categoryId?: string) =>
+  useQuery({ queryKey: ['cost-breakdown', categoryId], queryFn: () => api.getCostBreakdown(categoryId ?? ''), enabled: Boolean(categoryId), retry: false })
 
 export const useSaveBenchmark = () => {
   const qc = useQueryClient()
@@ -131,7 +145,7 @@ interface UiState {
   setTocOpen: (v: boolean) => void
   abiOpen: boolean
   setAbiOpen: (v: boolean) => void
-  discovery: { req: Parameters<typeof api.runDiscovery>[0]; results: Supplier[]; minutes: number } | null
+  discovery: { req: Parameters<typeof api.runDiscovery>[0]; results: Supplier[]; minutes: number; provider: DiscoveryResponse['provider'] } | null
   setDiscovery: (v: UiState['discovery']) => void
 }
 const UiCtx = createContext<UiState | null>(null)

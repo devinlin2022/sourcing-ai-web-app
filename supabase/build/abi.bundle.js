@@ -1,7 +1,7 @@
-// supabase/functions/abi/index.ts
+// sourcing-ai/supabase/functions/abi/index.ts
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-// supabase/functions/abi/brain.ts
+// sourcing-ai/supabase/functions/abi/brain.ts
 var DEFAULT_API_URL = "https://api.siliconflow.cn/v1/chat/completions";
 var DEFAULT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 var LlmError = class extends Error {
@@ -93,7 +93,7 @@ function cleanAnswer(text) {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
-// supabase/functions/abi/index.ts
+// sourcing-ai/supabase/functions/abi/index.ts
 var cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",

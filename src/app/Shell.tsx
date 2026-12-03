@@ -42,6 +42,8 @@ export function Shell() {
             onClick={() => setMenuOpen((v) => !v)}
             className={cn('flex h-11 w-11 items-center justify-center rounded-xl transition-colors', menuOpen ? 'bg-brand text-white' : 'bg-brand-soft text-brand hover:bg-brand-border')}
             aria-label="Products"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
           >
             <LayoutGrid className="size-5" />
           </button>
@@ -50,14 +52,13 @@ export function Shell() {
             <span className="font-light text-slate-500">ai</span>
           </Link>
           <span className="ml-3 h-7 w-px bg-slate-300" />
-        </div>
 
         {menuOpen && (
-          <div className="absolute left-4 top-[68px] z-50 w-[380px] overflow-hidden rounded-xl border border-line bg-white shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
+          <div className="absolute left-0 top-[52px] z-50 w-[380px] overflow-hidden rounded-xl border border-line bg-white shadow-[0_12px_32px_rgba(15,23,42,0.14)]" role="menu">
             <div className="border-b border-line px-4 py-4 text-sm font-medium">Products</div>
             <div className="p-3">
               {PRODUCTS.map((p) => (
-                <NavLink key={p.to} to={p.to} className="flex items-start gap-4 rounded-lg px-2 py-3 hover:bg-slate-50">
+                <NavLink key={p.to} to={p.to} onClick={() => setMenuOpen(false)} className="flex items-start gap-4 rounded-lg px-2 py-3 hover:bg-slate-50" role="menuitem">
                   <p.icon className="mt-0.5 size-6 text-brand" strokeWidth={1.6} />
                   <div className="flex-1">
                     <div className="flex items-center justify-between text-base font-semibold">
@@ -76,9 +77,7 @@ export function Shell() {
             </div>
           </div>
         )}
-
-        {/* 套餐横幅（demo 模式下顶栏右侧多了 Demo 徽标，改为左对齐避免重叠） */}
-        <PlanBanner profile={profile} inline={status === 'demo'} />
+        </div>
 
         {/* 右侧 */}
         <div className="ml-auto flex items-center gap-2">
@@ -86,6 +85,7 @@ export function Shell() {
           <IconBtn aria-label="Search">
             <Search className="size-5" />
           </IconBtn>
+          {status === 'signed-in' && <PlanBanner profile={profile} />}
           {profile && <UserMenu profile={profile} />}
           <span className="mx-1 h-7 w-px bg-slate-200" />
           <IconBtn aria-label="Help">
@@ -113,13 +113,16 @@ export function Shell() {
   )
 }
 
-function PlanBanner({ profile, inline }: { profile?: Profile; inline?: boolean }) {
+function PlanBanner({ profile }: { profile?: Profile }) {
   const days = daysUntil(profile?.plan_expires_at ?? null)
+  // 只有真实账户、真实到期日且不足 30 天时才提醒；Demo 和长期/无到期日套餐不占顶栏。
+  if (!profile?.plan_expires_at || days === null || days >= 30) return null
+  const message = days < 0 ? `Your plan expired ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} ago.` : days === 0 ? 'Your plan expires today.' : `Your plan expires in ${days} day${days === 1 ? '' : 's'}.`
   return (
-    <div className={cn('flex items-center gap-2 text-sm', inline ? 'ml-6' : 'absolute left-1/2 -translate-x-1/2')}>
-      <TriangleAlert className="size-4 text-amber-500" />
-      <span>Your plan expires in {days ?? 2} days.</span>
-      <button className="font-medium text-link hover:underline">Contact Support</button>
+    <div className="mr-2 flex items-center gap-2 whitespace-nowrap rounded-full bg-amber-50 px-3 py-1.5 text-xs text-amber-900 ring-1 ring-amber-200" title={`Plan expiry: ${profile.plan_expires_at}`}>
+      <TriangleAlert className="size-4 shrink-0 text-amber-500" />
+      <span>{message}</span>
+      <span className="font-medium text-amber-950">Contact your administrator</span>
     </div>
   )
 }

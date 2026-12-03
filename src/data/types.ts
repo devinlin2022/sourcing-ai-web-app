@@ -60,6 +60,15 @@ export interface Category {
 
 export interface CategoryRow extends Category {
   benchmark_count: number | 'Continue Benchmark' | null
+  industry?: string
+  annual_spend?: number | null
+  created_by?: string | null
+}
+
+export interface NewCategoryInput {
+  name: string
+  annual_spend: number
+  industry: string
 }
 
 export interface Advisory {
@@ -133,6 +142,36 @@ export interface Supplier {
   locations: string[]
   naics: { code: string; name: string; level: number }[]
   competitors: { name: string; similarity: number; momentum: number; employees: string; hq: string }[]
+  source?: string
+  verification_status?: 'unverified' | 'verified' | 'rejected'
+}
+
+export type DiscoveryProvider = 'siliconflow' | 'database-fallback' | 'demo'
+export interface DiscoveryResponse {
+  job_id: string
+  results: Supplier[]
+  minutes: number
+  provider: DiscoveryProvider
+}
+
+export interface QuoteCostComponent {
+  key: string
+  label: string
+  percentage: number
+  amount: number | null
+}
+
+export interface SupplierQuoteBreakdown {
+  id: string
+  supplier_id: string
+  supplier_name: string
+  currency: string
+  unit: string
+  unit_price: number
+  valid_from: string | null
+  valid_to: string | null
+  source: string
+  components: QuoteCostComponent[]
 }
 
 export interface RiskBucket {
@@ -211,7 +250,7 @@ export interface RfpSession {
 
 export interface ShortlistItem {
   id: string
-  category_id: string
+  category_id: string | null
   supplier_id: string
 }
 

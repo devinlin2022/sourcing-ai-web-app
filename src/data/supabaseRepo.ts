@@ -4,7 +4,10 @@ import type {
   BenchValue,
   BenchmarkKey,
   ChatTurn,
+  CategoryRow,
+  DiscoveryProvider,
   DiscoveryRequest,
+  NewCategoryInput,
   Profile,
   Report,
   RfpSession,
@@ -13,9 +16,11 @@ import type {
   RiskOverview,
   ShortlistItem,
   Supplier,
+  SupplierQuoteBreakdown,
   ThoughtItem,
 } from './types'
 import { getSupabase } from './supabase'
+import { slugifyCategory, validateCategoryInput } from './category'
 
 // version 2 的数据通道：每一行查询都对应 supabase/schema.sql 里的一张表。
 // 所有读写都经过 RLS，前端只持有 anon key。
@@ -58,12 +63,19 @@ export const supabaseApi = {
     let p = res.data as Row | null
     // 老账号（建表前注册）没有档案：RLS 允许本人补建一条 trial 档案
     if (!p) {
+      const emailName = (user.email ?? '').split('@')[0].replace(/[._-]+/g, ' ').trim()
       const ins = await sb
         .from('profiles')
-        .insert({ id: user.id, email: user.email ?? '', plan_expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) })
+        .insert({
+          id: user.id,
+          email: user.email ?? '',
+          full_name: user.user_metadata?.full_name || emailName,
+          company: user.user_metadata?.company || '',
+          plan_expires_at: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10),
+        })
         .select()
         .single()
-      if (ins.error) throw new Error(ins.error.message)
+      if (ins.error) throw new Error(`Your profile could not be created automatically. Run supabase/04_ux_upgrade.sql, then sign in again. ${ins.error.message}`)
       p = ins.data as Row
     }
     // 后台手动添加的用户没有姓名：用邮箱前缀兜底，保证界面不出现空白
@@ -71,7 +83,7 @@ export const supabaseApi = {
     return { ...(p as unknown as Profile), full_name: p.full_name || emailName, email: p.email ?? user.email ?? '' }
   },
 
-  async getCategories(): Promise<any[]> {
+  async getCategories(): Promise<CategoryRow[]> {
     const list = await rows(getSupabase().from('categories').select('*').order('name'))
     return list.map((r) => ({
       ...r,
@@ -83,10 +95,42 @@ export const supabaseApi = {
         subtitle: `${r.name} podcast`,
         audio_url: r.podcast_audio_url ?? null,
       },
-    }))
+    })) as CategoryRow[]
   },
 
-  async getCategory(slug: string): Promise<any | null> {
+  async createCategory(input: NewCategoryInput): Promise<CategoryRow> {
+    const valid = validateCategoryInput(input)
+    const [uid, existing] = await Promise.all([userId(), this.getCategories()])
+    const base = slugifyCategory(valid.name)
+    const slug = existing.some((category) => category.slug === base) ? `${base}-${Date.now().toString(36).slice(-5)}` : base
+    const created = await row(
+      getSupabase().from('categories').insert({
+        id: `cat-${slug}`,
+        slug,
+        name: valid.name,
+        industry: valid.industry,
+        annual_spend: valid.annual_spend,
+        spend: valid.annual_spend / 1_000_000,
+        created_by: uid,
+        health_score: 60,
+        health_label: 'Not benchmarked',
+        availability: 0,
+        price: 0,
+        competition: 0,
+        risk: 0,
+        mom_delta: 0,
+        yoy_delta: 0,
+        report_count: 0,
+      }).select().single(),
+    )
+    return {
+      ...created,
+      health: { availability: created.availability, price: created.price, competition: created.competition, risk: created.risk },
+      podcast: { month: '', next_release: '', title: 'Category Podcast', subtitle: `${created.name} podcast`, audio_url: null },
+    } as CategoryRow
+  },
+
+  async getCategory(slug: string): Promise<CategoryRow | null> {
     const list = await this.getCategories()
     return list.find((c) => c.slug === slug) ?? null
   },
@@ -133,10 +177,10 @@ export const supabaseApi = {
     return { ...(res.data as Row), locations: loc.map((l) => l.country), naics, competitors: comp } as unknown as Supplier
   },
 
-  async runDiscovery(req: DiscoveryRequest): Promise<{ job_id: string; results: Supplier[] }> {
+  async runDiscovery(req: DiscoveryRequest): Promise<{ job_id: string; results: Supplier[]; provider?: DiscoveryProvider }> {
     const res = await getSupabase().functions.invoke(FN_DISCOVERY, { body: req })
-    if (res.error) throw new Error(res.error.message)
-    return res.data as { job_id: string; results: Supplier[] }
+    if (res.error) throw new Error(`AI Supplier Discovery is unavailable: ${res.error.message}`)
+    return res.data as { job_id: string; results: Supplier[]; provider?: DiscoveryProvider }
   },
 
   /** Edge Function 的前端兜底：按关键词在 suppliers 表里匹配，国家命中 + 未关注的排在前面 */
@@ -165,7 +209,7 @@ export const supabaseApi = {
     return (await rows(getSupabase().from('shortlist').select('*').eq('user_id', uid))) as ShortlistItem[]
   },
 
-  async addToShortlist(supplier_id: string, category_id: string): Promise<void> {
+  async addToShortlist(supplier_id: string, category_id: string | null): Promise<void> {
     const uid = await userId()
     await row(getSupabase().from('shortlist').upsert({ user_id: uid, supplier_id, category_id }, { onConflict: 'user_id,supplier_id' }).select().single())
   },
@@ -218,6 +262,32 @@ export const supabaseApi = {
         .select()
         .single(),
     )
+  },
+
+  async getCostBreakdown(categoryId: string): Promise<SupplierQuoteBreakdown[]> {
+    const uid = await userId()
+    const quotes = await rows(
+      getSupabase().from('supplier_quotes').select('*, suppliers(name)').eq('user_id', uid).eq('category_id', categoryId).order('unit_price'),
+    )
+    if (!quotes.length) return []
+    const costs = await rows(getSupabase().from('supplier_quote_costs').select('*').in('quote_id', quotes.map((quote) => quote.id)))
+    return quotes.map((quote) => ({
+      id: quote.id,
+      supplier_id: quote.supplier_id,
+      supplier_name: quote.suppliers?.name ?? 'Supplier',
+      currency: quote.currency,
+      unit: quote.unit,
+      unit_price: Number(quote.unit_price),
+      valid_from: quote.valid_from,
+      valid_to: quote.valid_to,
+      source: quote.source,
+      components: costs.filter((cost) => cost.quote_id === quote.id).map((cost) => ({
+        key: cost.component_key,
+        label: cost.component_label,
+        percentage: Number(cost.percentage),
+        amount: cost.amount === null ? null : Number(cost.amount),
+      })),
+    }))
   },
 
   async askAbi(question: string, context: AbiContext, history: ChatTurn[] = []): Promise<string> {

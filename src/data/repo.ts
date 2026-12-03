@@ -8,6 +8,8 @@ import type {
   ChatMessage,
   ChatTurn,
   DiscoveryRequest,
+  DiscoveryResponse,
+  NewCategoryInput,
   Profile,
   Report,
   RfpDraftInput,
@@ -16,11 +18,11 @@ import type {
   RiskOverview,
   ShortlistItem,
   Supplier,
+  SupplierQuoteBreakdown,
   ThoughtItem,
 } from './types'
 import {
   DEFAULT_SCORES,
-  DISCOVERY_ORDER,
   MOCK_BENCHMARKS,
   MOCK_CATEGORIES,
   MOCK_PROFILE,
@@ -28,18 +30,21 @@ import {
   MOCK_RISK_OVERVIEW,
   MOCK_SUPPLIERS,
   MOCK_THOUGHT,
-  MOCK_TOTAL_SPEND,
   RFP_TEMPLATES,
   advisoriesFor,
   reportsFor,
 } from './mock'
 import { supabaseApi } from './supabaseRepo'
 import { getMode } from './session'
+import { CORN_QUOTES } from './costBreakdown'
+import { slugifyCategory, validateCategoryInput } from './category'
+export { slugifyCategory, validateCategoryInput } from './category'
 
 export interface Api {
   mode: 'mock' | 'supabase'
   getProfile(): Promise<Profile>
   getCategories(): Promise<CategoryRow[]>
+  createCategory(input: NewCategoryInput): Promise<CategoryRow>
   getTotalSpend(): Promise<number>
   getCategory(slug: string): Promise<CategoryRow | null>
   getAdvisories(categoryId: string): Promise<Advisory[]>
@@ -47,15 +52,16 @@ export interface Api {
   getRiskOverview(): Promise<RiskOverview>
   getSuppliers(): Promise<Supplier[]>
   getSupplier(id: string): Promise<Supplier | null>
-  runDiscovery(req: DiscoveryRequest): Promise<{ job_id: string; results: Supplier[]; minutes: number }>
+  runDiscovery(req: DiscoveryRequest): Promise<DiscoveryResponse>
   getShortlist(): Promise<ShortlistItem[]>
-  addToShortlist(supplierId: string, categoryId: string): Promise<void>
+  addToShortlist(supplierId: string, categoryId: string | null): Promise<void>
   getThoughtItems(): Promise<ThoughtItem[]>
   getRfpTemplates(): Promise<RfpTemplate[]>
   getRfpSessions(categoryId: string): Promise<RfpSession[]>
   saveRfpSession(s: Omit<RfpSession, 'id' | 'created_at' | 'updated_at'> & { id?: string }): Promise<RfpSession>
   getBenchmarks(categoryId: string): Promise<BenchmarkState>
-  saveBenchmark(categoryId: string, key: BenchmarkKey, b: BenchValue): Promise<void>
+  saveBenchmark(categoryId: string, key: BenchmarkKey, b: BenchValue, answers?: Record<string, unknown>): Promise<void>
+  getCostBreakdown(categoryId: string): Promise<SupplierQuoteBreakdown[]>
   askAbi(question: string, context: AbiContext, history?: ChatTurn[]): Promise<string>
   /** RFx 问卷：让 Abi 为某一题起草示例答案（demo 模式返回模板文字） */
   draftRfpAnswer(input: RfpDraftInput): Promise<string>
@@ -87,16 +93,24 @@ function save(key: string, value: unknown) {
 const shortlistKey = 'sourcing-ai:shortlist'
 const rfpKey = 'sourcing-ai:rfp'
 const benchKey = 'sourcing-ai:benchmarks'
+const categoryKey = 'sourcing-ai:custom-categories'
+const benchAnswersKey = 'sourcing-ai:benchmark-answers'
+
+function allMockCategories() {
+  return [...load<CategoryRow[]>(categoryKey, []), ...MOCK_CATEGORIES]
+}
+
 
 function defaultBenchmarks(categoryId: string): BenchmarkState {
-  const preset = MOCK_BENCHMARKS[categoryId as keyof typeof MOCK_BENCHMARKS]
+  const key = categoryId.startsWith('cat-') ? categoryId.slice(4) : categoryId
+  const preset = MOCK_BENCHMARKS[key as keyof typeof MOCK_BENCHMARKS]
   return preset ? { ...preset } : {}
 }
 export const NOT_BUILT: BenchValue = { built: false, score: null, rank: null, peers: null }
 export const benchOf = (s: BenchmarkState | undefined, key: BenchmarkKey): BenchValue => s?.[key] ?? NOT_BUILT
 
 function categoryForSlug(slug: string) {
-  return MOCK_CATEGORIES.find((c) => c.slug === slug) ?? null
+  return allMockCategories().find((c) => c.slug === slug) ?? null
 }
 
 const mockApi: Api = {
@@ -105,10 +119,36 @@ const mockApi: Api = {
     return MOCK_PROFILE
   },
   async getCategories() {
-    return MOCK_CATEGORIES
+    return allMockCategories()
+  },
+  async createCategory(input) {
+    const valid = validateCategoryInput(input)
+    const existing = allMockCategories()
+    const base = slugifyCategory(valid.name)
+    const slug = existing.some((c) => c.slug === base) ? `${base}-${Date.now().toString(36).slice(-5)}` : base
+    const category: CategoryRow = {
+      id: `cat-${slug}`,
+      slug,
+      name: valid.name,
+      naics: '',
+      unspc: '',
+      spend: valid.annual_spend / 1_000_000,
+      annual_spend: valid.annual_spend,
+      industry: valid.industry,
+      report_count: 0,
+      benchmark_count: null,
+      health_score: 60,
+      health_label: 'Not benchmarked',
+      health: { availability: 0, price: 0, competition: 0, risk: 0 },
+      mom_delta: 0,
+      yoy_delta: 0,
+      podcast: { month: '', next_release: '', title: 'Category Podcast', subtitle: `${valid.name} podcast`, audio_url: null },
+    }
+    save(categoryKey, [category, ...load<CategoryRow[]>(categoryKey, [])])
+    return category
   },
   async getTotalSpend() {
-    return MOCK_TOTAL_SPEND
+    return allMockCategories().reduce((sum, category) => sum + category.spend, 0)
   },
   async getCategory(slug) {
     return categoryForSlug(slug)
@@ -129,10 +169,25 @@ const mockApi: Api = {
     return MOCK_SUPPLIERS.find((s) => s.id === id) ?? null
   },
   async runDiscovery(req) {
-    await wait(1400)
-    const all = new Map(MOCK_SUPPLIERS.map((s) => [s.id, s]))
-    const results = DISCOVERY_ORDER.map((id) => all.get(id)).filter(Boolean) as Supplier[]
-    return { job_id: `job-${Date.now()}`, results, minutes: req.keywords.length ? 3 : 15 }
+    await wait(900)
+    const terms = [...new Set([req.product_type, ...req.keywords].map((term) => term.trim().toLowerCase()).filter(Boolean))]
+    const countries = req.countries.map((country) => country.toLowerCase())
+    const results = MOCK_SUPPLIERS
+      .filter((supplier) => {
+        if (!countries.length) return true
+        const places = [supplier.location, supplier.hq ?? '', ...supplier.locations].join(' ').toLowerCase()
+        return countries.some((country) => places.includes(country))
+      })
+      .map((supplier) => {
+        const haystack = `${supplier.name} ${supplier.category} ${supplier.description}`.toLowerCase()
+        const score = terms.reduce((sum, term) => sum + (haystack.includes(term) ? 1 : 0), 0)
+        return { supplier, score }
+      })
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || (b.supplier.momentum ?? 0) - (a.supplier.momentum ?? 0))
+      .map((item) => item.supplier)
+      .slice(0, 12)
+    return { job_id: `job-${Date.now()}`, results, minutes: 0, provider: 'demo' }
   },
   async getShortlist() {
     return load<ShortlistItem[]>(shortlistKey, [])
@@ -175,10 +230,16 @@ const mockApi: Api = {
     const all = load<Record<string, BenchmarkState>>(benchKey, {})
     return all[categoryId] ?? defaultBenchmarks(categoryId)
   },
-  async saveBenchmark(categoryId, key, b) {
+  async saveBenchmark(categoryId, key, b, answers = {}) {
     const all = load<Record<string, BenchmarkState>>(benchKey, {})
     all[categoryId] = { ...(all[categoryId] ?? defaultBenchmarks(categoryId)), [key]: b }
     save(benchKey, all)
+    const storedAnswers = load<Record<string, Record<string, Record<string, unknown>>>>(benchAnswersKey, {})
+    storedAnswers[categoryId] = { ...(storedAnswers[categoryId] ?? {}), [key]: answers }
+    save(benchAnswersKey, storedAnswers)
+  },
+  async getCostBreakdown(categoryId) {
+    return categoryId === 'cat-corn' ? CORN_QUOTES : []
   },
 }
 
@@ -191,12 +252,13 @@ const supabaseApiAdapter: Api = {
   },
   async runDiscovery(req) {
     try {
-      const { job_id, results } = await supabaseApi.runDiscovery(req)
-      return { job_id, results, minutes: req.keywords.length ? 3 : 15 }
-    } catch {
-      // Edge Function 未部署 / 不可用：前端直接查供应商表做关键词匹配（仍走 RLS）
+      const { job_id, results, provider } = await supabaseApi.runDiscovery(req)
+      return { job_id, results, minutes: 0, provider: provider ?? 'siliconflow' }
+    } catch (error) {
+      // 只有明确标注时才使用数据库兜底，绝不把本地结果伪装成 SiliconFlow AI 结果。
       const results = await supabaseApi.searchSuppliers(req)
-      return { job_id: `local-${Date.now()}`, results, minutes: 0 }
+      if (!results.length) throw error
+      return { job_id: `local-${Date.now()}`, results, minutes: 0, provider: 'database-fallback' }
     }
   },
   async getBenchmarks(categoryId) {
@@ -205,8 +267,8 @@ const supabaseApiAdapter: Api = {
     for (const r of rows) state[r.key as BenchmarkKey] = { built: true, score: r.score, rank: r.rank, peers: r.peers }
     return state
   },
-  async saveBenchmark(categoryId, key, b) {
-    await supabaseApi.saveBenchmark(categoryId, key, b)
+  async saveBenchmark(categoryId, key, b, answers = {}) {
+    await supabaseApi.saveBenchmark(categoryId, key, b, answers)
   },
   // Edge Function 不可用（未部署 / 未配 key）时，前端回退到本地规则或模板，保证功能不中断
   async askAbi(question, context, history) {

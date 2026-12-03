@@ -7,6 +7,7 @@ import type { BenchmarkKey } from '@/data/types'
 import { cn } from '@/shared/lib'
 import { Button, Card } from '@/shared/ui'
 import { ModuleBar } from '@/shared/ModuleBar'
+import { CostBreakdown } from './CostBreakdown'
 
 /* ---------- 分组与指标定义 ---------- */
 type Group = { id: string; label: string; keys: BenchmarkKey[]; planFeature?: string }
@@ -15,10 +16,10 @@ const GROUPS: Group[] = [
   {
     id: 'cost-optimization',
     label: 'Cost Optimization',
-    keys: ['price_per_unit_competitiveness', 'specification_leanness', 'minimum_order_quantity', 'inventory_control'],
+    keys: ['price_per_unit_competitiveness', 'inventory_control', 'minimum_order_quantity', 'specification_leanness', 'payment_terms'],
   },
   { id: 'risk-mitigation', label: 'Risk Mitigation', keys: ['financial_risk', 'sanctions', 'ames', 'geopolitical_risk'], planFeature: 'risk_mitigation' },
-  { id: 'strategy-flexibility', label: 'Category Strategy & Flexibility', keys: ['payment_terms', 'contract_flexibility', 'supplier_concentration'] },
+  { id: 'strategy-flexibility', label: 'Category Strategy & Flexibility', keys: ['contract_flexibility', 'supplier_concentration'] },
 ]
 
 export const KEY_LABEL: Record<BenchmarkKey, string> = {
@@ -99,7 +100,8 @@ const QUESTIONS: Record<BenchmarkKey, Q[]> = {
 
 export function scoreAnswer(q: Q, v: number | string) {
   if (q.kind === 'slider') return q.score(Number(v))
-  return q.score(q.options.indexOf(String(v)))
+  const index = typeof v === 'number' ? v : q.options.indexOf(String(v))
+  return index >= 0 && index < q.options.length ? q.score(index) : 0
 }
 
 /* =============================== Benchmark 详情页 =============================== */
@@ -197,6 +199,7 @@ export function BenchmarkDetail() {
             </Card>
           )
         })}
+        {current.id === 'cost-optimization' && <CostBreakdown category={category} />}
         <Link to={`/category-watch/${slug}#benchmarking`} className="inline-flex items-center gap-1 text-sm text-link hover:underline">
           <ChevronRight className="size-4 rotate-180" /> Back to {category?.name ?? 'category'}
         </Link>
@@ -222,6 +225,7 @@ export function BenchmarkWizard() {
   const [answers, setAnswers] = useState<Record<string, number | string>>({})
   const [done, setDone] = useState(false)
   const [finalScore, setFinalScore] = useState(0)
+  const [formError, setFormError] = useState('')
 
   // 基准数据异步到达后，跳到第一个尚未构建的指标
   useEffect(() => {
@@ -238,11 +242,22 @@ export function BenchmarkWizard() {
       return a === undefined ? null : scoreAnswer(qq, a)
     })
     const got = scores.filter((s): s is number => s !== null)
-    const score = got.length ? Math.round((got.reduce((a, b) => a + b, 0) / got.length) * 10) / 10 : 0
-    save.mutate([category!.id, key, { built: true, score, rank: null, peers: null }], {
+    if (!got.length) {
+      setFormError('Answer at least one question for this factor before building its score.')
+      return
+    }
+    setFormError('')
+    const score = Math.round((got.reduce((a, b) => a + b, 0) / got.length) * 10) / 10
+    const answerPayload = Object.fromEntries(questions.map((question, index) => [`q${index + 1}`, {
+      question: question.text,
+      value: answers[`${key}-${index}`] ?? null,
+      skipped: answers[`${key}-${index}`] === undefined,
+    }]))
+    save.mutate([category!.id, key, { built: true, score, rank: null, peers: null }, answerPayload], {
       onSuccess: () => {
         if (isLastKey) {
-          setFinalScore(score)
+          const groupScore = keys.reduce((sum, item) => sum + (item === key ? score : benchOf(state, item).score ?? 0), 0) / keys.length
+          setFinalScore(groupScore)
           setDone(true)
         } else {
           setKeyIdx(keyIdx + 1)
@@ -275,6 +290,7 @@ export function BenchmarkWizard() {
           <p className="mt-2 text-2xl font-light">{g.label}: {KEY_LABEL[key]}</p>
         </div>
         <div className="mt-5 h-0.5 w-full bg-white/90" />
+        {!done && <div className="mt-3 flex items-center justify-between text-xs uppercase tracking-[0.16em] text-white/65"><span>Factor {keyIdx + 1} of {keys.length}</span><span>Question {qIdx + 1} of {questions.length}</span></div>}
 
         {done ? (
           <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
@@ -327,6 +343,7 @@ export function BenchmarkWizard() {
               </div>
             </div>
 
+            {(formError || save.isError) && <p role="alert" className="mb-4 rounded-lg bg-white/10 px-4 py-3 text-center text-sm text-white">{formError || save.error?.message}</p>}
             <div className="mt-auto flex items-center justify-between pb-4">
               <button onClick={next} disabled={value === undefined || save.isPending} className="w-56 rounded-lg border border-white/50 py-3 text-sm font-semibold uppercase tracking-widest hover:bg-white/10 disabled:opacity-40">
                 Next

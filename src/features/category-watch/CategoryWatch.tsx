@@ -5,6 +5,7 @@ import {
   Boxes,
   ChevronRight,
   ChevronsRight,
+  CheckCircle2,
   CircleHelp,
   Download,
   FileText,
@@ -23,6 +24,7 @@ import type { CategoryRow } from '@/data/types'
 import { cn, money, prettyDate } from '@/shared/lib'
 import { Button, Card, DataTable, Divider, EmptyState, Gauge, HBar, Pill, SearchBox, type Col, ViewAll } from '@/shared/ui'
 import { ModuleBar } from '@/shared/ModuleBar'
+import { AddCategoryModal } from './AddCategoryModal'
 
 /* =============================== 品类列表 =============================== */
 export function CategoryList() {
@@ -31,6 +33,8 @@ export function CategoryList() {
   const [pageSize, setPageSize] = useState(10)
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
+  const [addOpen, setAddOpen] = useState(false)
+  const [created, setCreated] = useState<CategoryRow | null>(null)
 
   const filtered = categories.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()))
   const size = pageSize === 0 ? filtered.length || 1 : pageSize
@@ -38,16 +42,25 @@ export function CategoryList() {
 
   const cols: Col<CategoryRow>[] = [
     { key: 'name', header: 'Category', render: (r) => <Link to={`/category-watch/${r.slug}`} className="font-medium text-link hover:underline">{r.name}</Link>, sortValue: (r) => r.name.toLowerCase() },
+    { key: 'industry', header: 'Industry', render: (r) => r.industry || <span className="text-muted">—</span> },
     { key: 'spend', header: 'Spend', render: (r) => <span className="tnum">{money(r.spend)}</span>, sortValue: (r) => r.spend },
-    { key: 'bench', header: 'Benchmarks', render: (r) => (r.benchmark_count ? <Link to={`/category-watch/${r.slug}#benchmarking`} className="font-medium text-link hover:underline">{r.benchmark_count}</Link> : <span className="text-muted">-</span>) },
+    { key: 'bench', header: 'Benchmarks', render: (r) => (r.benchmark_count ? <Link to={`/category-watch/${r.slug}#benchmarking`} className="font-medium text-link hover:underline">{r.benchmark_count}</Link> : <Link to={`/category-watch/${r.slug}/benchmark/cost-optimization`} className="whitespace-nowrap font-medium text-link hover:underline">Start benchmark</Link>) },
     { key: 'reports', header: 'Reports', render: (r) => <Link to={`/category-watch/${r.slug}#reports`} className="tnum hover:underline">{r.report_count}</Link>, sortValue: (r) => r.report_count },
     { key: 'more', header: '', render: () => <div className="flex justify-end"><button className="text-muted hover:text-ink"><EllipsisVertical className="size-4" /></button></div>, width: '48px' },
   ]
 
   return (
     <div>
-      <ModuleBar icon={<Layers className="size-6" />} module="Category Watch" right={<Button><Plus className="size-4" /> Add Category</Button>} />
+      <ModuleBar icon={<Layers className="size-6" />} module="Category Watch" right={<Button onClick={() => setAddOpen(true)}><Plus className="size-4" /> Add Category</Button>} />
       <div className="mx-auto max-w-[1500px] px-6 py-10">
+        {created && (
+          <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">
+            <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+            <span><b>{created.name}</b> was added with {money(created.spend)} annual spend. No benchmark was created automatically.</span>
+            <Link to={`/category-watch/${created.slug}/benchmark/cost-optimization`} className="ml-auto font-semibold text-emerald-800 hover:underline">Build benchmark →</Link>
+            <button onClick={() => setCreated(null)} className="text-emerald-700 hover:text-emerald-950" aria-label="Dismiss">×</button>
+          </div>
+        )}
         {/* KPI */}
         <div className="mb-8 flex gap-5">
           <div className="w-[360px] rounded-2xl border border-line bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -88,6 +101,7 @@ export function CategoryList() {
           </div>
         </Card>
       </div>
+      <AddCategoryModal open={addOpen} onClose={() => setAddOpen(false)} onCreated={setCreated} />
     </div>
   )
 }
