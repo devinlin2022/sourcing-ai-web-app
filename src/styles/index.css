@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #4f21e8;
+  --color-brand-dark: #3e17c4;
+  --color-brand-soft: #eeebff;
+  --color-brand-border: #d9d3ff;
+  --color-accent: #fbea1b;
+  --color-accent-dark: #e8d600;
+  --color-canvas: #f8fafc;
+  --color-line: #e2e8f0;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-link: #5b2ee5;
+  --color-risk-high: #ef4444;
+  --color-risk-medhigh: #f97316;
+  --color-risk-med: #eab308;
+  --color-risk-low: #22c55e;
+  --color-risk-none: #94a3b8;
+  --color-plum: #2a1147;
+  --color-lavender: #f2dcf9;
+  --color-momentum: #a47ce8;
+  --font-sans: "Inter", "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+
+html,
+body {
+  height: 100%;
+}
+body {
+  @apply bg-canvas text-ink font-sans antialiased;
+  font-size: 14px;
+  line-height: 1.55;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 登录页左侧品牌区：深海军蓝渐变 + 左上柔光 */
+.login-hero {
+  background:
+    radial-gradient(60% 50% at 10% 0%, rgba(79, 33, 232, 0.35) 0%, transparent 70%),
+    radial-gradient(50% 60% at 100% 100%, rgba(37, 99, 235, 0.22) 0%, transparent 70%),
+    linear-gradient(160deg, #0b1425 0%, #101d36 55%, #15294a 100%);
+}
+
+/* 首页 Hero：蓝色渐变 + 右上角黄色弧线 */
+.hero-bg {
+  background:
+    radial-gradient(circle at 120% -30%, transparent 46%, #fbea1b 46.4%, #fbea1b 55%, transparent 55.4%),
+    radial-gradient(120% 90% at 100% 100%, #a9d6f0 0%, transparent 60%),
+    linear-gradient(125deg, #1d6fbf 0%, #2f86d3 35%, #5aa5e2 70%, #8ec6ec 100%);
+}
+
+/* 原生 range 滑块 */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--color-line);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.25);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--color-line);
+}
+
+/* 细滚动条 */
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+/* Abi 面板进出 */
+@keyframes slide-in {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.slide-in {
+  animation: slide-in 220ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .slide-in {
+    animation: none;
+  }
+}

@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env.local
+.DS_Store
+*.log
+
+# Supabase 部署用的本地凭据，绝不进仓库
+supabase/.secrets.json
+supabase/.access-token
+supabase/build/.deployed
