@@ -211,7 +211,7 @@ export const supabaseApi = {
 
   async addToShortlist(supplier_id: string, category_id: string | null): Promise<void> {
     const uid = await userId()
-    await row(getSupabase().from('shortlist').upsert({ user_id: uid, supplier_id, category_id }, { onConflict: 'user_id,supplier_id' }).select().single())
+    await row(getSupabase().from('shortlist').upsert({ id: crypto.randomUUID(), user_id: uid, supplier_id, category_id }, { onConflict: 'user_id,supplier_id' }).select().single())
   },
 
   async getThoughtItems(): Promise<ThoughtItem[]> {
@@ -232,6 +232,7 @@ export const supabaseApi = {
   async saveRfpSession(s: Omit<RfpSession, 'id' | 'created_at' | 'updated_at'> & { id?: string }): Promise<RfpSession> {
     const uid = await userId()
     const payload = {
+      id: s.id ?? crypto.randomUUID(),
       user_id: uid,
       category_id: s.category_id,
       supplier_name: s.supplier_name,

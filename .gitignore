@@ -4,8 +4,10 @@ dist
 .env.local
 .DS_Store
 *.log
+.github-token
 
 # Supabase 部署用的本地凭据，绝不进仓库
 supabase/.secrets.json
 supabase/.access-token
+supabase/.seed-bundle.mjs
 supabase/build/.deployed

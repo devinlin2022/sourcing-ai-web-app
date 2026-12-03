@@ -1,7 +1,7 @@
 // 从 src/data/mock.ts 与 rfpTemplate.ts 生成 03_seed.sql，保证种子数据与前端 mock 完全一致。
 // 用法：node supabase/generate-seed.mjs
 import { build } from 'esbuild'
-import { writeFileSync, rmSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -16,15 +16,17 @@ await build({
   logLevel: 'silent',
 })
 const m = await import(pathToFileURL(out).href)
+rmSync(out, { force: true })
 
 const q = (v) => (v === null || v === undefined ? 'null' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`)
 const j = (v) => `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`
 const arr = (v) => `array[${v.map((x) => q(x)).join(',')}]::text[]`
 
 let sql = `-- =====================================================================
--- Sourcing AI · 种子数据（第 3 步执行，可选）
--- 由 supabase/generate-seed.mjs 从前端 mock 生成，数据与 version 1 界面一致。
--- 注意：slug / duns / name 有唯一约束，重复执行前请先清空对应表。
+-- Sourcing AI · 公共示例种子数据（可选）
+-- 由 supabase/generate-seed.mjs 从前端 mock 生成，与 Demo 界面一致。
+-- 使用 ON CONFLICT / NOT EXISTS 跳过已有记录，不需要清空业务数据。
+-- 完整非破坏式安装请使用生成的 00_all_in_one.sql。
 -- =====================================================================
 
 -- 套餐功能放权
@@ -67,9 +69,9 @@ sql += `\non conflict do nothing;\n\n`
 sql += `-- 供应商 NAICS 分类\ninsert into public.supplier_naics (supplier_id, code, name, level) values\n`
 sql += withDetails.flatMap((s) => s.naics.map((n) => `(${q(s.id)}, ${q(n.code)}, ${q(n.name)}, ${n.level})`)).join(',\n')
 sql += `\non conflict do nothing;\n\n`
-sql += `-- 供应商竞品\ninsert into public.supplier_competitors (supplier_id, name, similarity, momentum, employees, hq) values\n`
+sql += `-- 供应商竞品（该表没有自然唯一键，用 NOT EXISTS 保证重复执行不产生重复行）\ninsert into public.supplier_competitors (supplier_id, name, similarity, momentum, employees, hq)\nselect * from (values\n`
 sql += withDetails.flatMap((s) => s.competitors.map((c) => `(${q(s.id)}, ${q(c.name)}, ${c.similarity}, ${c.momentum}, ${q(c.employees)}, ${q(c.hq)})`)).join(',\n')
-sql += `;\n\n`
+sql += `\n) as v(supplier_id, name, similarity, momentum, employees, hq)\nwhere not exists (\n  select 1 from public.supplier_competitors c\n  where c.supplier_id = v.supplier_id and c.name = v.name\n);\n\n`
 
 // 风险因子
 sql += `-- 风险因子\ninsert into public.risk_factors (id, name, sort) values\n`
@@ -89,3 +91,84 @@ sql += `-- RFx 问卷模板（Grains and Cereals）\ninsert into public.rfp_temp
 
 writeFileSync(join(root, 'supabase', '03_seed.sql'), sql, 'utf8')
 console.log('wrote supabase/03_seed.sql', sql.length, 'bytes')
+
+// 同步生成一份可重复执行、非破坏式的完整安装脚本。
+// 旧 01_schema.sql 用于全新演示环境，包含 DROP；整合版只保留建表/函数定义，
+// 再由 04_ux_upgrade.sql 补齐增量列、报价表和全部 RLS，最后注入同一套种子数据。
+const schemaPath = join(root, 'supabase', '01_schema.sql')
+const upgradePath = join(root, 'supabase', '04_ux_upgrade.sql')
+let safeSchema = readFileSync(schemaPath, 'utf8')
+safeSchema = safeSchema.slice(safeSchema.indexOf('create extension'))
+safeSchema = safeSchema
+  .split(/\r?\n/)
+  .filter((line) => !/^drop (table|type) /i.test(line.trim()))
+  .join('\n')
+  .replace("create type public.plan_tier as enum ('trial', 'basic', 'pro', 'enterprise');", () => `do $$
+begin
+  if not exists (select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'public' and t.typname = 'plan_tier') then
+    create type public.plan_tier as enum ('trial', 'basic', 'pro', 'enterprise');
+  end if;
+end $$;`)
+  .replace("create type public.risk_level as enum ('high', 'med_high', 'med', 'low', 'unrated');", () => `do $$
+begin
+  if not exists (select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'public' and t.typname = 'risk_level') then
+    create type public.risk_level as enum ('high', 'med_high', 'med', 'low', 'unrated');
+  end if;
+end $$;`)
+  .replace("create type public.rfp_status as enum ('draft', 'sent', 'received', 'scored');", () => `do $$
+begin
+  if not exists (select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'public' and t.typname = 'rfp_status') then
+    create type public.rfp_status as enum ('draft', 'sent', 'received', 'scored');
+  end if;
+end $$;`)
+  .replace(/create table public\./g, 'create table if not exists public.')
+  .replace(/create index (?!if not exists)/g, 'create index if not exists ')
+
+const upgradeFile = readFileSync(upgradePath, 'utf8')
+const upgrade = upgradeFile.slice(upgradeFile.indexOf('-- 1.'))
+const seedBody = sql.slice(sql.indexOf('-- 套餐功能放权'))
+const appTables = [
+  'plan_features', 'profiles', 'categories', 'advisories', 'reports', 'suppliers',
+  'supplier_locations', 'supplier_naics', 'supplier_competitors', 'risk_factors',
+  'risk_factor_scores', 'benchmarks', 'discovery_jobs', 'shortlist', 'thought_items',
+  'rfp_templates', 'rfp_sessions', 'supplier_quotes', 'supplier_quote_costs',
+]
+const tableList = appTables.map((table) => `public.${table}`).join(', ')
+const enableRls = appTables.map((table) => `alter table public.${table} enable row level security;`).join('\n')
+const integrated = `-- =====================================================================
+-- Sourcing AI · Supabase 完整整合安装脚本
+-- 适用于全新项目，也可在已有 Sourcing AI 数据上重复执行。
+-- 不 DROP 业务表、不删除用户数据；RLS 仍按登录用户和套餐严格隔离。
+-- 本文件由 node supabase/generate-seed.mjs 生成，请通过源文件维护。
+-- =====================================================================
+begin;
+
+${safeSchema}
+
+${upgrade}
+
+-- 行级安全：匿名角色无权访问业务表，authenticated 的表级权限仍受 RLS 限制。
+${enableRls}
+revoke all on ${tableList} from anon;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on ${tableList} to authenticated;
+
+-- 种子数据：与前端 Demo 的公共示例库一致；用户私有数据不在此插入。
+${seedBody}
+
+-- 后插入的公共 Category 也补齐年度采购额；AI/用户私有行不受影响。
+update public.categories set annual_spend = spend * 1000000 where annual_spend is null;
+update public.suppliers set source = 'seed' where created_by is null and source = '';
+
+grant usage, select on sequence public.supplier_competitors_id_seq,
+  public.supplier_quote_costs_id_seq to authenticated;
+
+commit;
+
+-- 验证：SQL Editor 中可另行执行（不要用 service_role 代替浏览器登录测试）。
+-- select count(*) as public_categories from public.categories where created_by is null;
+-- select count(*) as rfp_templates from public.rfp_templates;
+-- select id, full_name, plan_tier, plan_expires_at from public.profiles where id = auth.uid();
+`
+writeFileSync(join(root, 'supabase', '00_all_in_one.sql'), integrated, 'utf8')
+console.log('wrote supabase/00_all_in_one.sql', integrated.length, 'bytes')

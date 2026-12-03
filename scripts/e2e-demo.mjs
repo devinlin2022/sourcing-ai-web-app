@@ -5,7 +5,8 @@ import { readFileSync, existsSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:4173'
+const appUrl = (process.env.APP_URL ?? 'http://127.0.0.1:4173').replace(/\/$/, '')
+const basePath = new URL(appUrl).pathname.replace(/\/$/, '')
 const chromePath = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const profile = mkdtempSync(join(tmpdir(), 'sai-e2e-demo-'))
 const chrome = spawn(chromePath, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1440,1100', 'about:blank'], { stdio: 'ignore', windowsHide: true })
@@ -17,8 +18,12 @@ try {
   let port
   for (let i = 0; i < 100; i++) {
     if (existsSync(portFile)) {
-      port = readFileSync(portFile, 'utf8').split(/\r?\n/)[0]
-      if (port) break
+      try {
+        port = readFileSync(portFile, 'utf8').split(/\r?\n/)[0]
+        if (port) break
+      } catch {
+        // Chrome can briefly lock DevToolsActivePort on Windows while it is being written.
+      }
     }
     await delay(100)
   }
@@ -82,7 +87,7 @@ try {
     await evaluate('document.querySelector("button[aria-label=Products]").click()')
     await waitFor('Boolean(document.querySelector("[role=menu]"))', `${name} menu`)
     await clickText('[role=menuitem]', name)
-    await waitFor(`location.pathname === ${JSON.stringify(path)}`, `${name} navigation`)
+    await waitFor(`location.pathname === ${JSON.stringify(`${basePath}${path}`)}`, `${name} navigation`)
     await delay(350)
     console.log(`PASS: Products → ${name}`)
   }

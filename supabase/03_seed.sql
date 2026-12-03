@@ -1,7 +1,8 @@
 -- =====================================================================
--- Sourcing AI · 种子数据（第 3 步执行，可选）
--- 由 supabase/generate-seed.mjs 从前端 mock 生成，数据与 version 1 界面一致。
--- 注意：slug / duns / name 有唯一约束，重复执行前请先清空对应表。
+-- Sourcing AI · 公共示例种子数据（可选）
+-- 由 supabase/generate-seed.mjs 从前端 mock 生成，与 Demo 界面一致。
+-- 使用 ON CONFLICT / NOT EXISTS 跳过已有记录，不需要清空业务数据。
+-- 完整非破坏式安装请使用生成的 00_all_in_one.sql。
 -- =====================================================================
 
 -- 套餐功能放权
@@ -227,8 +228,9 @@ insert into public.supplier_naics (supplier_id, code, name, level) values
 ('sup-cj', '311610', 'Animal Slaughtering and Processing', 4)
 on conflict do nothing;
 
--- 供应商竞品
-insert into public.supplier_competitors (supplier_id, name, similarity, momentum, employees, hq) values
+-- 供应商竞品（该表没有自然唯一键，用 NOT EXISTS 保证重复执行不产生重复行）
+insert into public.supplier_competitors (supplier_id, name, similarity, momentum, employees, hq)
+select * from (values
 ('sup-bunge', 'Cargill', 0.62, 55, '10,000+', 'United States'),
 ('sup-bunge', 'ADM', 0.59, 59, '10,000+', 'United States'),
 ('sup-bunge', 'Ingredion', 0.56, 57, '10,000+', 'Brazil'),
@@ -292,7 +294,12 @@ insert into public.supplier_competitors (supplier_id, name, similarity, momentum
 ('sup-cj', 'Syngenta', 0.47, 37, '10,000+', 'United States'),
 ('sup-cj', 'Viterra', 0.44, 44, '10,000+', 'Brazil'),
 ('sup-cj', 'COFCO', 0.41, 38, '10,000+', 'United Kingdom'),
-('sup-cj', 'Louis Dreyfus', 0.38, 46, '10,000+', 'United States');
+('sup-cj', 'Louis Dreyfus', 0.38, 46, '10,000+', 'United States')
+) as v(supplier_id, name, similarity, momentum, employees, hq)
+where not exists (
+  select 1 from public.supplier_competitors c
+  where c.supplier_id = v.supplier_id and c.name = v.name
+);
 
 -- 风险因子
 insert into public.risk_factors (id, name, sort) values
