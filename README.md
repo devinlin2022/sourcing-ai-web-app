@@ -345,6 +345,14 @@ supabase/05_ai_settings.sql
 
 旧项目若仍缺少此前的 Profile、Shortlist、RFx 等修复，先执行 `supabase/04_ux_upgrade.sql`，再执行 `05_ai_settings.sql`。
 
+若你希望登录用户可以**编辑或删除公共示例品类**（`created_by IS NULL`，如 Fatty Alcohols 等 seed 行），再执行一次：
+
+```text
+supabase/06_category_manage.sql
+```
+
+该脚本放宽 `categories` 的 update / delete RLS，允许已登录且拥有 `category_watch` 功能的用户对 `created_by IS NULL` 的共享行做编辑和删除；插入仍归当前用户所有。已执行过最新 `00_all_in_one.sql` 的项目无需单独再跑，因为整合脚本已包含此段。
+
 不要对已有正式数据重复执行旧的 `01_schema.sql`，因为旧文件包含演示环境初始化用的 DROP 语句。
 
 修改种子数据或 SQL 源文件后，可重新生成两份脚本：
@@ -525,6 +533,7 @@ supabase/
   00_all_in_one.sql       推荐的完整、可重复执行安装脚本
   04_ux_upgrade.sql       此前业务表和 RLS 的非破坏式增量升级
   05_ai_settings.sql      个人 AI 设置、只写 key RPC 与权限撤销
+  06_category_manage.sql  放宽 categories update/delete RLS，允许编辑/删除公共示例品类
   functions/              Abi、Discovery 和服务端 AI 配置解析
   build/                  可粘贴到 Dashboard 的函数 bundle
   generate-seed.mjs       种子与整合 SQL 生成器

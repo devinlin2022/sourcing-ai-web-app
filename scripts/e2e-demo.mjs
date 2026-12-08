@@ -129,6 +129,18 @@ try {
   await waitFor('document.body.innerText.includes("$5.0m") && document.body.innerText.includes("was deleted") && !document.querySelector("table").innerText.includes("Test Cocoa Edited")', 'category deleted and Spend restored')
   console.log('PASS: row menu delete removes the category and restores Demo Spend to $5.0m')
 
+  // Delete a built-in sample category (created_by IS NULL) to verify the
+  // 06_category_manage.sql-equivalent mock behaviour: shared rows can be removed.
+  await evaluate(`(() => { const el = [...document.querySelectorAll('button[aria-label]')].find((node) => node.getAttribute('aria-label').includes('Actions for Palm Kernel Oil')); if (!el) return false; el.click(); return true; })()`)
+  await waitFor('Boolean(document.querySelector("[role=menu]"))', 'Palm Kernel Oil actions menu')
+  await clickText('[role=menuitem]', 'Delete')
+  await waitFor('Boolean(document.querySelector("[role=dialog]"))', 'delete built-in confirm dialog')
+  await clickText('[role=dialog] button', 'Delete category')
+  await waitFor('document.body.innerText.includes("$4.0m") && document.body.innerText.includes("was deleted") && !document.querySelector("table").innerText.includes("Palm Kernel Oil")', 'built-in category deleted and Spend recalculated')
+  const builtinDeletedCount = await evaluate('[...document.querySelectorAll("div")].find((node) => node.textContent.trim() === "Total Categories :")?.nextElementSibling?.textContent')
+  if (builtinDeletedCount !== '3') throw new Error(`Expected 3 categories after deleting Palm Kernel Oil, received ${builtinDeletedCount}`)
+  console.log('PASS: row menu delete removes a built-in sample category and recalculates Demo Spend $5.0m → $4.0m (count 4 → 3)')
+
   await send('Page.navigate', { url: `${appUrl}/category-watch/corn/benchmark/cost-optimization` })
   await waitFor('document.body.innerText.includes("Supplier quotation cost breakdown")', 'Corn cost breakdown')
   for (const text of ['Cargill', 'ADM', 'Bunge', 'Raw material', 'Freight & logistics', 'Duties & tariffs', 'Overhead & supplier margin']) {
