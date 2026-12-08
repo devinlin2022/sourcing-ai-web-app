@@ -375,15 +375,14 @@ where email = 'user@example.com';
 4. Supabase 默认邮件发送有频率限制。正式使用请在 `Authentication → Settings → SMTP` 配置自己的 SMTP，并检查垃圾邮件目录；频繁触发限流不会改善送达。
 5. 关闭 Confirm email 时，`signUp` 会直接返回会话，应用会立即进入工作区；开启时则明确提示检查验证邮件，两种状态均已处理。
 
-### 创建指定演示账户 `demo@163.com` / `demo`
+### 创建指定演示账户 `demo@163.com` / `demo123`
 
-当前 Supabase 项目实际返回过 `Password should be at least 6 characters.`，所以四字符密码会被服务端拒绝，前端无法绕过。若确需这个弱密码 Demo 账户，建议只通过管理员手工创建，不降低普通注册的安全要求：
+六字符 `demo123` 符合当前项目的最小密码长度，已验证 Supabase Auth 可以登录且邮箱处于已确认状态。重新部署一套环境时，可按以下步骤重建：
 
-1. 临时把 `Authentication → Sign In / Providers → Email → Minimum password length` 调为 **4**。
+1. 保持 `Authentication → Sign In / Providers → Email → Minimum password length` 为 **6** 或更高，无需降低安全策略。
 2. 打开 `Authentication → Users → Add user → Create new user`。
-3. Email 填 `demo@163.com`，Password 填 `demo`，勾选 **Auto Confirm User**，创建用户。
-4. 创建后立即把最小密码长度恢复为 **6** 或更高。已有用户不会被强制改密，但新注册会重新执行更安全的策略。
-5. 因为管理员已自动确认邮箱，该账户不需要收到邮件即可登录。请不要把这个账户用于任何真实采购数据，并为其保留 Trial 套餐。
+3. Email 填 `demo@163.com`，Password 填 `demo123`，勾选 **Auto Confirm User**，创建用户。
+4. 因为管理员已自动确认邮箱，该账户不需要收到邮件即可登录。请不要把这个账户用于任何真实采购数据，并为其保留 Trial 套餐。
 
 ---
 
@@ -569,7 +568,11 @@ scripts/
 
 ### 注册后没有收到密码，或无法登录
 
-Supabase 不会通过邮件发送你设置的密码。注册邮件只包含验证链接；点击后使用注册时创建的密码登录。检查垃圾邮件、Redirect URL 和 SMTP 配置，必要时在登录页点击 `Resend confirmation link`。四字符 `demo` 被当前项目的六字符密码策略拒绝，需按第 10 节的管理员流程创建自动确认账户。
+Supabase 不会通过邮件发送你设置的密码。注册邮件只包含验证链接；点击后使用注册时创建的密码登录。检查垃圾邮件、Redirect URL 和 SMTP 配置，必要时在登录页点击 `Resend confirmation link`。指定演示账户使用符合六字符策略的 `demo123`，管理员创建时勾选 Auto Confirm User 即可。
+
+### 部署后出现 Minified React error #185
+
+这是会话初始化时 `useSyncExternalStore` 返回了新对象引用导致的重复更新。最新代码已缓存浏览器和 server snapshot，修复该循环。部署最新提交后强制刷新页面；不要通过关闭 React 或移除会话检查来掩盖问题。
 
 ### Settings 提示 AI settings storage is not installed
 

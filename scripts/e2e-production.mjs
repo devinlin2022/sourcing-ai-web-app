@@ -77,8 +77,13 @@ try {
     ws.send(JSON.stringify({ id: next, method, params }))
   })
   const evaluate = async (expression) => {
-    const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text)
+    let result
+    try {
+      result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    } catch (error) {
+      throw new Error(`Evaluation failed for ${expression.slice(0, 160)}: ${error.message}`)
+    }
+    if (result.exceptionDetails) throw new Error(`${result.exceptionDetails.text}: ${expression.slice(0, 160)}`)
     return result.result.value
   }
   const waitFor = async (expression, label) => {
@@ -101,14 +106,15 @@ try {
   await send('Page.enable')
   await send('Runtime.enable')
   await send('Page.navigate', { url: `${appUrl}/category-watch` })
-  await waitFor('document.body.innerText.includes("Sign in to your workspace") || document.body.innerText.includes("Total Categories")', 'application')
+  await waitFor('Boolean(document.body) && (document.body.innerText.includes("Sign in to your workspace") || document.body.innerText.includes("Total Categories"))', 'application')
   if (await evaluate('document.body.innerText.includes("Sign in to your workspace")')) {
     await setInput('input[type=email]', email)
     await setInput('input[type=password]', password)
     await clickText('button', 'Sign in')
   }
   await waitFor(`location.pathname === ${JSON.stringify(`${basePath}/category-watch`)} && document.body.innerText.includes("Total Categories") && !document.body.innerText.includes("Sign in to your workspace")`, 'signed-in Category list')
-  await waitFor('document.querySelector("button[aria-label=\\"User menu\\"]")', 'real user identity')
+  await waitFor('Boolean(document.querySelector("button[aria-label=\\"User menu\\"]"))', 'real user identity')
+  await waitFor(`Number.isFinite(Number((${kpi('Total Spend :')})?.replace(/[$m]/g, ""))) && Number.isFinite(Number((${kpi('Total Categories :')})))`, 'loaded KPI values')
   const beforeSpend = Number(await evaluate(kpi('Total Spend :')).then((value) => value?.replace(/[$m]/g, '')))
   const beforeCount = Number(await evaluate(kpi('Total Categories :')))
   if (!Number.isFinite(beforeSpend) || !Number.isFinite(beforeCount)) throw new Error('Could not read baseline KPI values')
@@ -133,6 +139,7 @@ try {
   await evaluate('document.querySelector("button[aria-label=\\"User menu\\"]").click()')
   await clickText('a', 'Settings')
   await waitFor('document.body.innerText.includes("AI provider") && document.body.innerText.includes("Key protection")', 'Settings page')
+  await waitFor('[...document.querySelectorAll("button")].some((node) => node.innerText.includes("Save settings") && !node.disabled)', 'enabled Settings save button')
   await clickText('button', 'Save settings')
   await waitFor('document.body.innerText.includes("Settings saved") || document.body.innerText.includes("AI settings storage is not installed")', 'settings save result')
   if (await evaluate('document.body.innerText.includes("AI settings storage is not installed")')) throw new Error('Run supabase/05_ai_settings.sql before this regression')

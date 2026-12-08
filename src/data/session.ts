@@ -95,10 +95,17 @@ function subscribe(l: () => void) {
   }
 }
 function getSnapshot() {
-  return snapshot ?? compute()
+  // useSyncExternalStore requires a referentially stable snapshot. Returning
+  // compute() directly while session is null creates a new object on every
+  // React read and can trigger minified React error #185 (maximum update depth).
+  if (!snapshot) snapshot = compute()
+  return snapshot
 }
+const SERVER_SNAPSHOT: SessionSnapshot = supabaseConfigured
+  ? { status: 'loading', mode: 'supabase' }
+  : { status: 'demo', mode: 'mock' }
 function getServerSnapshot(): SessionSnapshot {
-  return supabaseConfigured ? { status: 'loading', mode: 'supabase' } : { status: 'demo', mode: 'mock' }
+  return SERVER_SNAPSHOT
 }
 
 export function useSession(): SessionSnapshot {
