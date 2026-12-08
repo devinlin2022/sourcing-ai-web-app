@@ -109,7 +109,7 @@ export function CategoryFormModal({
           {mutation.isError && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{mutation.error.message}</p>}
 
           <div className="flex items-center justify-between gap-3 border-t border-line pt-5">
-            <p className="max-w-[260px] text-xs text-muted">{editing ? 'Only categories you created can be edited.' : 'No benchmark is created automatically. You can start it from the new row.'}</p>
+            <p className="max-w-[260px] text-xs text-muted">{editing ? 'Updates name, annual spend and industry. The slug stays stable so existing benchmarks and RFx sessions remain linked.' : 'No benchmark is created automatically. You can start it from the new row.'}</p>
             <div className="flex gap-2">
               <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
               <Button type="submit" disabled={!valid || busy}>

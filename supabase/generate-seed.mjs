@@ -129,6 +129,7 @@ const upgrade = upgradeFile.slice(upgradeFile.indexOf('-- 1.'))
 // This file is intentionally NOT in appTables: clients may execute only its
 // security-definer RPCs and must never receive direct table grants for API keys.
 const aiSettings = readFileSync(join(root, 'supabase', '05_ai_settings.sql'), 'utf8')
+const categoryManage = readFileSync(join(root, 'supabase', '06_category_manage.sql'), 'utf8')
 const seedBody = sql.slice(sql.indexOf('-- 套餐功能放权'))
 const appTables = [
   'plan_features', 'profiles', 'categories', 'advisories', 'reports', 'suppliers',
@@ -151,6 +152,8 @@ ${safeSchema}
 ${upgrade}
 
 ${aiSettings}
+
+${categoryManage}
 
 -- 行级安全：匿名角色无权访问业务表，authenticated 的表级权限仍受 RLS 限制。
 ${enableRls}

@@ -97,15 +97,28 @@ const rfpKey = 'sourcing-ai:rfp'
 const benchKey = 'sourcing-ai:benchmarks'
 const categoryKey = 'sourcing-ai:custom-categories'
 const benchAnswersKey = 'sourcing-ai:benchmark-answers'
+// Built-in sample categories the Demo user has removed / overridden locally so
+// the mock channel mirrors the production RLS that 06_category_manage.sql grants
+// (update/delete on created_by IS NULL). These keys are only read in mock mode.
+const removedBuiltinKey = 'sourcing-ai:removed-builtin-categories'
+const builtinOverrideKey = 'sourcing-ai:builtin-category-overrides'
 
 export const DEMO_CATEGORY_SLUGS = ['corn', 'cocamidopropyl-betaine-capb', 'fatty-acids', 'palm-kernel-oil'] as const
 
 function allMockCategories() {
   // Demo is a deliberately small guided portfolio. User-created local records
   // remain visible and participate in the same dynamic Spend calculation.
-  // Local custom records are tagged with a demo owner so the UI can offer
-  // edit/delete on them while keeping built-in sample categories read-only.
-  const builtIn = MOCK_CATEGORIES.filter((category) => DEMO_CATEGORY_SLUGS.includes(category.slug as typeof DEMO_CATEGORY_SLUGS[number]))
+  // Built-in sample categories can be edited or removed locally (mirroring the
+  // 06_category_manage.sql RLS that allows update/delete on created_by IS NULL).
+  const removed = new Set(load<string[]>(removedBuiltinKey, []))
+  const overrides = load<Record<string, Partial<CategoryRow>>>(builtinOverrideKey, {})
+  const builtIn = MOCK_CATEGORIES
+    .filter((category) => DEMO_CATEGORY_SLUGS.includes(category.slug as typeof DEMO_CATEGORY_SLUGS[number]))
+    .filter((category) => !removed.has(category.id))
+    .map((category) => {
+      const override = overrides[category.id]
+      return override ? { ...category, ...override, created_by: category.created_by } : category
+    })
   const custom = load<CategoryRow[]>(categoryKey, []).map((category) => ({ ...category, created_by: category.created_by ?? 'demo-user' }))
   return [...custom, ...builtIn]
 }
@@ -160,19 +173,50 @@ const mockApi: Api = {
   },
   async updateCategory(id, input) {
     const valid = validateCategoryInput(input)
+    // Custom (user-created) category: patch the localStorage list directly.
     const custom = load<CategoryRow[]>(categoryKey, [])
     const index = custom.findIndex((category) => category.id === id)
-    if (index < 0) throw new Error('Only categories you created can be edited.')
-    const updated: CategoryRow = { ...custom[index], name: valid.name, industry: valid.industry, annual_spend: valid.annual_spend, spend: valid.annual_spend / 1_000_000, created_by: custom[index].created_by ?? 'demo-user' }
-    custom[index] = updated
-    save(categoryKey, custom)
-    return updated
+    if (index >= 0) {
+      const updated: CategoryRow = { ...custom[index], name: valid.name, industry: valid.industry, annual_spend: valid.annual_spend, spend: valid.annual_spend / 1_000_000, created_by: custom[index].created_by ?? 'demo-user' }
+      custom[index] = updated
+      save(categoryKey, custom)
+      return updated
+    }
+    // Built-in sample category: store a local override patch (mirrors the
+    // 06_category_manage.sql RLS that allows updating created_by IS NULL rows).
+    const builtIn = MOCK_CATEGORIES.find((category) => category.id === id)
+    if (!builtIn) throw new Error('Category not found.')
+    const overrides = load<Record<string, Partial<CategoryRow>>>(builtinOverrideKey, {})
+    const existing = overrides[id] ?? {}
+    const patch: Partial<CategoryRow> = {
+      ...existing,
+      name: valid.name,
+      industry: valid.industry,
+      annual_spend: valid.annual_spend,
+      spend: valid.annual_spend / 1_000_000,
+    }
+    overrides[id] = patch
+    save(builtinOverrideKey, overrides)
+    return { ...builtIn, ...patch, created_by: builtIn.created_by }
   },
   async deleteCategory(id) {
+    // Custom (user-created) category: remove from the localStorage list.
     const custom = load<CategoryRow[]>(categoryKey, [])
     const index = custom.findIndex((category) => category.id === id)
-    if (index < 0) throw new Error('Only categories you created can be deleted.')
-    save(categoryKey, custom.filter((category) => category.id !== id))
+    if (index >= 0) {
+      save(categoryKey, custom.filter((category) => category.id !== id))
+      return
+    }
+    // Built-in sample category: record its id in a removed-set so it is filtered
+    // out of allMockCategories (mirrors the 06_category_manage.sql RLS that allows
+    // deleting created_by IS NULL rows).
+    const builtIn = MOCK_CATEGORIES.some((category) => category.id === id)
+    if (!builtIn) throw new Error('Category not found.')
+    const removed = load<string[]>(removedBuiltinKey, [])
+    if (!removed.includes(id)) {
+      removed.push(id)
+      save(removedBuiltinKey, removed)
+    }
   },
   async getTotalSpend() {
     return allMockCategories().reduce((sum, category) => sum + category.spend, 0)

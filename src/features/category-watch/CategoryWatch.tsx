@@ -147,7 +147,10 @@ export function CategoryList() {
 function CategoryRowMenu({ category, onEdit, onDelete }: { category: CategoryRow; onEdit: () => void; onDelete: () => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  const canEdit = Boolean(category.created_by)
+  // 06_category_manage.sql relaxes RLS so authenticated users can update/delete
+  // shared sample categories (created_by IS NULL) as well as their own.
+  // Demo mock mirrors this by storing a removed-set / override map in localStorage.
+  const canManage = true
   useEffect(() => {
     const onDoc = (event: MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false)
@@ -170,8 +173,8 @@ function CategoryRowMenu({ category, onEdit, onDelete }: { category: CategoryRow
         <div role="menu" className="absolute right-0 top-8 z-50 w-40 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
           <button
             role="menuitem"
-            disabled={!canEdit}
-            title={canEdit ? 'Edit this category' : 'Sample categories cannot be edited'}
+            disabled={!canManage}
+            title="Edit this category"
             onClick={() => { setOpen(false); onEdit() }}
             className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-muted"
           >
@@ -179,8 +182,8 @@ function CategoryRowMenu({ category, onEdit, onDelete }: { category: CategoryRow
           </button>
           <button
             role="menuitem"
-            disabled={!canEdit}
-            title={canEdit ? 'Delete this category' : 'Sample categories cannot be deleted'}
+            disabled={!canManage}
+            title="Delete this category"
             onClick={() => { setOpen(false); onDelete() }}
             className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-muted"
           >
