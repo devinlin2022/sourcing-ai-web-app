@@ -1,5 +1,5 @@
 // sourcing-ai/supabase/functions/abi/index.ts
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createClient as createClient2 } from "jsr:@supabase/supabase-js@2";
 
 // sourcing-ai/supabase/functions/abi/brain.ts
 var DEFAULT_API_URL = "https://api.siliconflow.cn/v1/chat/completions";
@@ -91,6 +91,72 @@ async function callLlm(o) {
 }
 function cleanAnswer(text) {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+// sourcing-ai/supabase/functions/_shared/aiSettings.ts
+import { createClient } from "jsr:@supabase/supabase-js@2";
+var DEFAULT_AI_BASE_URL = "https://api.siliconflow.cn/v1";
+var DEFAULT_AI_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
+function isUnsafeHostname(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (host.includes(":") && (host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb"))) return true;
+  const parts = host.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b] = parts;
+  return a === 0 || a === 10 || a === 127 || a >= 224 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 192 && b === 0 || a === 198 && (b === 18 || b === 19 || b === 51) || a === 203 && b === 0;
+}
+function normalizeAiEndpoint(raw) {
+  const value = raw.trim();
+  if (!value || value.length > 500) throw new Error("AI Base URL is required.");
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("AI Base URL must be a valid HTTPS URL.");
+  }
+  if (url.protocol !== "https:") throw new Error("AI Base URL must use HTTPS.");
+  if (url.username || url.password || url.search || url.hash) throw new Error("AI Base URL cannot contain credentials, query parameters or fragments.");
+  if (isUnsafeHostname(url.hostname)) throw new Error("AI Base URL cannot target a local or private network address.");
+  const path = url.pathname.replace(/\/+$/, "");
+  url.pathname = path.endsWith("/chat/completions") ? path : `${path}/chat/completions`;
+  return url.toString();
+}
+function providerForEndpoint(apiUrl) {
+  const hostname = new URL(apiUrl).hostname.toLowerCase();
+  return hostname === "api.siliconflow.cn" || hostname.endsWith(".siliconflow.cn") ? "siliconflow" : "openai-compatible";
+}
+function workspaceConfiguration() {
+  const apiKey = Deno.env.get("ABI_API_KEY")?.trim();
+  if (!apiKey) return null;
+  const apiUrl = normalizeAiEndpoint(Deno.env.get("ABI_API_URL") || DEFAULT_AI_BASE_URL);
+  return {
+    apiKey,
+    apiUrl,
+    model: Deno.env.get("ABI_MODEL")?.trim() || DEFAULT_AI_MODEL,
+    source: "workspace",
+    provider: providerForEndpoint(apiUrl)
+  };
+}
+async function resolveAiConfiguration(userId) {
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (serviceKey) {
+    const server = createClient(Deno.env.get("SUPABASE_URL") ?? "", serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const { data, error } = await server.from("user_ai_settings").select("api_key,base_url,model").eq("user_id", userId).maybeSingle();
+    if (!error && data?.api_key?.trim()) {
+      const apiUrl = normalizeAiEndpoint(String(data.base_url || DEFAULT_AI_BASE_URL));
+      return {
+        apiKey: String(data.api_key).trim(),
+        apiUrl,
+        model: String(data.model || DEFAULT_AI_MODEL).trim(),
+        source: "personal",
+        provider: providerForEndpoint(apiUrl)
+      };
+    }
+  }
+  return workspaceConfiguration();
 }
 
 // sourcing-ai/supabase/functions/abi/index.ts
@@ -193,7 +259,7 @@ Deno.serve(async (req) => {
   try {
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
     if (!anonKey) return json({ error: "SUPABASE_ANON_KEY not configured" }, 500);
-    const client = createClient(Deno.env.get("SUPABASE_URL") ?? "", anonKey, {
+    const client = createClient2(Deno.env.get("SUPABASE_URL") ?? "", anonKey, {
       global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } }
     });
     const { data: userData, error: userErr } = await client.auth.getUser();
@@ -203,17 +269,17 @@ Deno.serve(async (req) => {
     const mode = body.mode === "rfp_draft" ? "rfp_draft" : "chat";
     const { data: allowed } = await client.rpc("has_feature", { p_feature: FEATURE_FOR_MODE[mode] });
     if (!allowed) return json({ error: "Your plan doesn't include this feature. Contact Support to upgrade.", code: "feature_locked" }, 403);
-    const apiKey = Deno.env.get("ABI_API_KEY");
+    const ai = await resolveAiConfiguration(userId);
     const llmOpts = {
-      apiKey: apiKey ?? "",
-      apiUrl: Deno.env.get("ABI_API_URL") || void 0,
-      model: Deno.env.get("ABI_MODEL") || void 0,
+      apiKey: ai?.apiKey ?? "",
+      apiUrl: ai?.apiUrl,
+      model: ai?.model,
       enableThinking: Deno.env.get("ABI_ENABLE_THINKING") === "true"
     };
     if (mode === "rfp_draft") {
       const input = body.input ?? {};
       if (!input.question?.trim()) return json({ error: "input.question is required" }, 400);
-      if (!apiKey) return json({ answer: RFP_FALLBACK, source: "rules" });
+      if (!ai) return json({ answer: RFP_FALLBACK, source: "rules" });
       try {
         const r = await callLlm({ ...llmOpts, messages: buildRfpDraftMessages(input), maxTokens: 420, temperature: 0.4 });
         return json({ answer: cleanAnswer(r.answer), source: "llm", model: r.model });
@@ -231,7 +297,7 @@ Deno.serve(async (req) => {
     };
     const history = Array.isArray(body.history) ? body.history.filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string") : [];
     const grounding = await collectGrounding(client, userId, ctx);
-    if (!apiKey) return json({ answer: ruleAnswer(question, grounding), source: "rules" });
+    if (!ai) return json({ answer: ruleAnswer(question, grounding), source: "rules" });
     try {
       const r = await callLlm({ ...llmOpts, messages: buildChatMessages(question, history, grounding), maxTokens: 620 });
       return json({ answer: cleanAnswer(r.answer), source: "llm", model: r.model });

@@ -1,5 +1,73 @@
 // sourcing-ai/supabase/functions/discovery/index.ts
+import { createClient as createClient2 } from "jsr:@supabase/supabase-js@2";
+
+// sourcing-ai/supabase/functions/_shared/aiSettings.ts
 import { createClient } from "jsr:@supabase/supabase-js@2";
+var DEFAULT_AI_BASE_URL = "https://api.siliconflow.cn/v1";
+var DEFAULT_AI_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
+function isUnsafeHostname(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (host.includes(":") && (host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb"))) return true;
+  const parts = host.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b] = parts;
+  return a === 0 || a === 10 || a === 127 || a >= 224 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 192 && b === 0 || a === 198 && (b === 18 || b === 19 || b === 51) || a === 203 && b === 0;
+}
+function normalizeAiEndpoint(raw) {
+  const value = raw.trim();
+  if (!value || value.length > 500) throw new Error("AI Base URL is required.");
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("AI Base URL must be a valid HTTPS URL.");
+  }
+  if (url.protocol !== "https:") throw new Error("AI Base URL must use HTTPS.");
+  if (url.username || url.password || url.search || url.hash) throw new Error("AI Base URL cannot contain credentials, query parameters or fragments.");
+  if (isUnsafeHostname(url.hostname)) throw new Error("AI Base URL cannot target a local or private network address.");
+  const path = url.pathname.replace(/\/+$/, "");
+  url.pathname = path.endsWith("/chat/completions") ? path : `${path}/chat/completions`;
+  return url.toString();
+}
+function providerForEndpoint(apiUrl) {
+  const hostname = new URL(apiUrl).hostname.toLowerCase();
+  return hostname === "api.siliconflow.cn" || hostname.endsWith(".siliconflow.cn") ? "siliconflow" : "openai-compatible";
+}
+function workspaceConfiguration() {
+  const apiKey = Deno.env.get("ABI_API_KEY")?.trim();
+  if (!apiKey) return null;
+  const apiUrl = normalizeAiEndpoint(Deno.env.get("ABI_API_URL") || DEFAULT_AI_BASE_URL);
+  return {
+    apiKey,
+    apiUrl,
+    model: Deno.env.get("ABI_MODEL")?.trim() || DEFAULT_AI_MODEL,
+    source: "workspace",
+    provider: providerForEndpoint(apiUrl)
+  };
+}
+async function resolveAiConfiguration(userId) {
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (serviceKey) {
+    const server = createClient(Deno.env.get("SUPABASE_URL") ?? "", serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const { data, error } = await server.from("user_ai_settings").select("api_key,base_url,model").eq("user_id", userId).maybeSingle();
+    if (!error && data?.api_key?.trim()) {
+      const apiUrl = normalizeAiEndpoint(String(data.base_url || DEFAULT_AI_BASE_URL));
+      return {
+        apiKey: String(data.api_key).trim(),
+        apiUrl,
+        model: String(data.model || DEFAULT_AI_MODEL).trim(),
+        source: "personal",
+        provider: providerForEndpoint(apiUrl)
+      };
+    }
+  }
+  return workspaceConfiguration();
+}
+
+// sourcing-ai/supabase/functions/discovery/index.ts
 var cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -22,11 +90,7 @@ async function candidateId(userId, name, website) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${userId}|${name.toLowerCase()}|${website ?? ""}`));
   return `ai-${Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 24)}`;
 }
-async function discoverWithModel(req) {
-  const apiKey = Deno.env.get("ABI_API_KEY");
-  if (!apiKey) throw new Error("ABI_API_KEY is not configured for the discovery Edge Function.");
-  const apiUrl = Deno.env.get("ABI_API_URL") ?? "https://api.siliconflow.cn/v1/chat/completions";
-  const model = Deno.env.get("ABI_MODEL") ?? "deepseek-ai/DeepSeek-V4.1-Flash";
+async function discoverWithModel(req, ai) {
   const system = `You are a procurement supplier-research assistant. Return only a JSON object with a "suppliers" array (maximum 8). Each item must use: name, website, description, country, locations (string array), year_founded (number or null), naics (array of {code,name}). Identify real companies relevant to the requested material and company type. A candidate must have headquarters or meaningful operations in at least one requested country; country must be one of the requested countries. Do not invent companies, websites, DUNS numbers, revenue, employee counts, risk scores, certifications or quotations. Use null or [] when uncertain. Results are unverified candidates for human review, not endorsed suppliers.`;
   const user = JSON.stringify({
     material: req.product_type,
@@ -35,11 +99,11 @@ async function discoverWithModel(req) {
     keywords: req.keywords,
     instruction: "Find relevant suppliers now. Diversify candidates; do not default to corn suppliers unless corn was requested."
   });
-  const response = await fetch(apiUrl, {
+  const response = await fetch(ai.apiUrl, {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${ai.apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model,
+      model: ai.model,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       temperature: 0.2,
       max_tokens: 4e3,
@@ -49,10 +113,10 @@ async function discoverWithModel(req) {
     signal: AbortSignal.timeout(45e3)
   });
   const text = await response.text();
-  if (!response.ok) throw new Error(`SiliconFlow returned HTTP ${response.status}: ${text.slice(0, 240)}`);
+  if (!response.ok) throw new Error(`AI provider returned HTTP ${response.status}: ${text.slice(0, 240)}`);
   const payload = JSON.parse(text);
   const content = payload.choices?.[0]?.message?.content;
-  if (!content) throw new Error("SiliconFlow returned an empty response.");
+  if (!content) throw new Error("AI provider returned an empty response.");
   const parsed = JSON.parse(String(content).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
   if (!Array.isArray(parsed.suppliers)) throw new Error("Model response did not contain a suppliers array.");
   return parsed.suppliers;
@@ -64,11 +128,13 @@ Deno.serve(async (request) => {
     const authHeader = request.headers.get("Authorization") ?? "";
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
     if (!anonKey) return json({ error: "SUPABASE_ANON_KEY not configured" }, 500);
-    const client = createClient(Deno.env.get("SUPABASE_URL") ?? "", anonKey, { global: { headers: { Authorization: authHeader } } });
+    const client = createClient2(Deno.env.get("SUPABASE_URL") ?? "", anonKey, { global: { headers: { Authorization: authHeader } } });
     const { data: userData, error: userError } = await client.auth.getUser();
     if (userError || !userData.user) return json({ error: "Unauthorized" }, 401);
     const { data: allowed } = await client.rpc("has_feature", { p_feature: "supplier_watch" });
     if (!allowed) return json({ error: "Your plan doesn't include Supplier Watch, or your profile is missing. Run 04_ux_upgrade.sql and sign in again.", code: "feature_locked" }, 403);
+    const ai = await resolveAiConfiguration(userData.user.id);
+    if (!ai) return json({ error: "No AI provider is configured. Open Settings \u2192 AI provider and add your own API key, or ask the workspace administrator to configure the server default.", code: "ai_not_configured" }, 400);
     const body = await request.json();
     const payload = {
       product_type: clean(body.product_type, 100),
@@ -89,11 +155,11 @@ Deno.serve(async (request) => {
       countries: payload.countries,
       keywords: payload.keywords,
       status: "running",
-      provider: "siliconflow"
+      provider: ai.provider
     });
     if (jobError) throw new Error(`Could not create discovery job: ${jobError.message}`);
     try {
-      const modelResults = await discoverWithModel(payload);
+      const modelResults = await discoverWithModel(payload, ai);
       const results = [];
       for (const candidate of modelResults.slice(0, 8)) {
         const name = clean(candidate.name, 160);
@@ -135,7 +201,7 @@ Deno.serve(async (request) => {
           locations,
           naics,
           competitors: [],
-          source: "siliconflow",
+          source: ai.provider,
           verification_status: "unverified"
         };
         const { error: supplierError } = await client.from("suppliers").upsert({
@@ -155,7 +221,7 @@ Deno.serve(async (request) => {
           hq: country,
           year_founded: supplier.year_founded,
           created_by: userData.user.id,
-          source: "siliconflow",
+          source: ai.provider,
           verification_status: "unverified"
         }, { onConflict: "id" });
         if (supplierError) throw new Error(`Could not save AI candidate: ${supplierError.message}`);
@@ -165,11 +231,11 @@ Deno.serve(async (request) => {
         status: "done",
         result_ids: results.map((supplier) => supplier.id),
         results,
-        provider: "siliconflow",
+        provider: ai.provider,
         finished_at: (/* @__PURE__ */ new Date()).toISOString()
       }).eq("id", jobId);
       if (updateError) throw new Error(`Could not save discovery results: ${updateError.message}`);
-      return json({ job_id: jobId, count: results.length, results, provider: "siliconflow", verification: "unverified" });
+      return json({ job_id: jobId, count: results.length, results, provider: ai.provider, verification: "unverified" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Model discovery failed";
       await client.from("discovery_jobs").update({ status: "failed", error_message: message, finished_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", jobId);

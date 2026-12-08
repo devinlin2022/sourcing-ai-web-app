@@ -1,14 +1,10 @@
 // abi — Sourcing AI copilot（Supabase Edge Function）
 // 前端通过 supabase.functions.invoke(<函数名>, { body }) 调用，函数名由 .env.production 的 VITE_ABI_FUNCTION 决定（线上叫 swift-responder），需要登录（JWT 校验 + RLS）。
-// LLM 密钥只放在 Edge Function 的 secret 里，前端永远拿不到。
-//
-// Secrets / Variables（Supabase Dashboard → Edge Functions → abi）：
-//   ABI_API_KEY          (secret)  硅基流动 / OpenAI 兼容接口的 key
-//   ABI_API_URL          (var, 可选) 默认 https://api.siliconflow.cn/v1/chat/completions
-//   ABI_MODEL            (var, 可选) 默认 deepseek-ai/DeepSeek-V4.1-Flash
-//   ABI_ENABLE_THINKING  (var, 可选) 设为 true 打开深度思考（更慢）
-//
-// 未配置 ABI_API_KEY 时返回基于数据库上下文的规则式回答，保证功能不中断。
+// 优先读取当前用户在 Settings 保存的服务端专用 AI 配置；没有个人 key 时，
+// 才使用 Edge Function Secrets 中的 ABI_API_KEY / ABI_API_URL / ABI_MODEL。
+// 浏览器和其他用户永远拿不到完整 key，工作区 key 也不会发往个人自定义 endpoint。
+// ABI_ENABLE_THINKING=true 可打开深度思考（更慢）。
+// 未配置任何 key 时返回基于数据库上下文的规则式回答，保证功能不中断。
 //
 // 两种模式：
 //   { mode: 'chat',      question, context, history }                        侧边栏对话
@@ -16,6 +12,7 @@
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { buildChatMessages, buildRfpDraftMessages, callLlm, cleanAnswer, LlmError, type ChatTurn, type Grounding, type RfpDraftInput } from './brain.ts'
+import { resolveAiConfiguration } from '../_shared/aiSettings.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -178,11 +175,11 @@ Deno.serve(async (req) => {
     const { data: allowed } = await client.rpc('has_feature', { p_feature: FEATURE_FOR_MODE[mode] })
     if (!allowed) return json({ error: "Your plan doesn't include this feature. Contact Support to upgrade.", code: 'feature_locked' }, 403)
 
-    const apiKey = Deno.env.get('ABI_API_KEY')
+    const ai = await resolveAiConfiguration(userId)
     const llmOpts = {
-      apiKey: apiKey ?? '',
-      apiUrl: Deno.env.get('ABI_API_URL') || undefined,
-      model: Deno.env.get('ABI_MODEL') || undefined,
+      apiKey: ai?.apiKey ?? '',
+      apiUrl: ai?.apiUrl,
+      model: ai?.model,
       enableThinking: Deno.env.get('ABI_ENABLE_THINKING') === 'true',
     }
 
@@ -190,7 +187,7 @@ Deno.serve(async (req) => {
     if (mode === 'rfp_draft') {
       const input = (body.input ?? {}) as RfpDraftInput
       if (!input.question?.trim()) return json({ error: 'input.question is required' }, 400)
-      if (!apiKey) return json({ answer: RFP_FALLBACK, source: 'rules' })
+      if (!ai) return json({ answer: RFP_FALLBACK, source: 'rules' })
       try {
         const r = await callLlm({ ...llmOpts, messages: buildRfpDraftMessages(input), maxTokens: 420, temperature: 0.4 })
         return json({ answer: cleanAnswer(r.answer), source: 'llm', model: r.model })
@@ -211,7 +208,7 @@ Deno.serve(async (req) => {
     const history: ChatTurn[] = Array.isArray(body.history) ? body.history.filter((t: ChatTurn) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string') : []
 
     const grounding = await collectGrounding(client, userId, ctx)
-    if (!apiKey) return json({ answer: ruleAnswer(question, grounding), source: 'rules' })
+    if (!ai) return json({ answer: ruleAnswer(question, grounding), source: 'rules' })
 
     try {
       const r = await callLlm({ ...llmOpts, messages: buildChatMessages(question, history, grounding), maxTokens: 620 })

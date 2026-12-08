@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bell, BookOpen, ChevronDown, ChevronRight, CircleHelp, LayoutGrid, Package, Search, TriangleAlert, Boxes } from 'lucide-react'
+import { Bell, BookOpen, ChevronDown, ChevronRight, CircleHelp, LayoutGrid, LogOut, Package, Search, Settings as SettingsIcon, TriangleAlert, Boxes } from 'lucide-react'
 import { useProfile, useSignOut } from '@/data/hooks'
 import { exitDemo, useSession } from '@/data/session'
 import { supabaseConfigured } from '@/data/supabase'
@@ -130,9 +130,10 @@ function PlanBanner({ profile }: { profile?: Profile }) {
 function UserMenu({ profile }: { profile: Profile }) {
   const [open, setOpen] = useState(false)
   const signOut = useSignOut()
+  const signedIn = useSession().status === 'signed-in'
   return (
     <div className="relative">
-      <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-50">
+      <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-50" aria-label="User menu" aria-expanded={open}>
         <span className="flex size-9 items-center justify-center rounded-full bg-violet-100 text-sm font-medium text-brand">{initialsOf(profile.full_name)}</span>
         <span className="text-left leading-tight">
           <span className="block text-sm font-medium">{profile.full_name}</span>
@@ -142,9 +143,14 @@ function UserMenu({ profile }: { profile: Profile }) {
       </button>
       {open && (
         <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-line bg-white p-2 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
-          <div className="px-3 py-2 text-xs text-muted">{profile.email}</div>
-          <button onClick={() => signOut.mutate()} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">
-            Sign out
+          <div className="border-b border-line px-3 py-2 text-xs text-muted">{profile.email}</div>
+          {signedIn && (
+            <Link to="/settings" onClick={() => setOpen(false)} className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">
+              <SettingsIcon className="size-4 text-muted" /> Settings
+            </Link>
+          )}
+          <button onClick={() => signOut.mutate()} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">
+            <LogOut className="size-4 text-muted" /> Sign out
           </button>
         </div>
       )}

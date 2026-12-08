@@ -16,6 +16,7 @@ const DiscoveryResults = lazy(() => import('@/features/supplier-watch/SupplierWa
 const Shortlist = lazy(() => import('@/features/supplier-watch/SupplierWatch').then((m) => ({ default: m.Shortlist })))
 const SupplierProfile = lazy(() => import('@/features/supplier-watch/SupplierProfile').then((m) => ({ default: m.SupplierProfile })))
 const ThoughtLeadership = lazy(() => import('@/features/thought-leadership/ThoughtLeadership').then((m) => ({ default: m.ThoughtLeadership })))
+const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 
 function RouteLoading() {
   return (
@@ -52,6 +53,7 @@ export function AppRoutes() {
           </Route>
 
           <Route path="thought-leadership" element={<ThoughtLeadership />} />
+          <Route path="settings" element={<Settings />} />
           <Route path="*" element={<Home />} />
         </Route>
       </Routes>

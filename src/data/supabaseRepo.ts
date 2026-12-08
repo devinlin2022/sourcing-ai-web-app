@@ -1,6 +1,7 @@
 import type {
   AbiContext,
   Advisory,
+  AiSettings,
   BenchValue,
   BenchmarkKey,
   ChatTurn,
@@ -14,6 +15,8 @@ import type {
   RfpTemplate,
   RfpDraftInput,
   RiskOverview,
+  SaveAiSettingsInput,
+  SignUpResult,
   ShortlistItem,
   Supplier,
   SupplierQuoteBreakdown,
@@ -51,6 +54,17 @@ async function row(p: any): Promise<Row> {
   return res.data as Row
 }
 
+function aiSettingsError(message: string): Error {
+  if (/user_ai_settings|get_user_ai_settings|save_user_ai_settings|schema cache/i.test(message)) {
+    return new Error(`AI settings storage is not installed yet. Run supabase/05_ai_settings.sql or regenerate and run supabase/00_all_in_one.sql. ${message}`)
+  }
+  return new Error(message)
+}
+
+function authRedirectUrl(): string {
+  return `${window.location.origin}${import.meta.env.BASE_URL}`
+}
+
 export const supabaseApi = {
   async getProfile(): Promise<Profile> {
     const sb = getSupabase()
@@ -81,6 +95,35 @@ export const supabaseApi = {
     // 后台手动添加的用户没有姓名：用邮箱前缀兜底，保证界面不出现空白
     const emailName = (user.email ?? '').split('@')[0].replace(/[._-]+/g, ' ').trim()
     return { ...(p as unknown as Profile), full_name: p.full_name || emailName, email: p.email ?? user.email ?? '' }
+  },
+
+  async getAiSettings(): Promise<AiSettings> {
+    const { data, error } = await getSupabase().rpc('get_user_ai_settings')
+    if (error) throw aiSettingsError(error.message)
+    const settings = (Array.isArray(data) ? data[0] : data) as Row | undefined
+    return {
+      base_url: settings?.base_url ?? 'https://api.siliconflow.cn/v1',
+      model: settings?.model ?? 'deepseek-ai/DeepSeek-V4.1-Flash',
+      has_api_key: Boolean(settings?.has_api_key),
+      updated_at: settings?.updated_at ?? null,
+    }
+  },
+
+  async saveAiSettings(input: SaveAiSettingsInput): Promise<AiSettings> {
+    const { data, error } = await getSupabase().rpc('save_user_ai_settings', {
+      p_api_key: input.api_key,
+      p_base_url: input.base_url.trim(),
+      p_model: input.model.trim(),
+    })
+    if (error) throw aiSettingsError(error.message)
+    const settings = (Array.isArray(data) ? data[0] : data) as Row | undefined
+    if (!settings) throw new Error('AI settings were saved but the safe status could not be read.')
+    return {
+      base_url: settings.base_url,
+      model: settings.model,
+      has_api_key: Boolean(settings.has_api_key),
+      updated_at: settings.updated_at,
+    }
   },
 
   async getCategories(): Promise<CategoryRow[]> {
@@ -308,9 +351,20 @@ export const supabaseApi = {
     if (error) throw new Error(error.message)
   },
 
-  async signUp(email: string, password: string, fullName: string, company: string): Promise<void> {
-    // 元数据里的姓名 / 公司由数据库触发器 handle_new_user 写入 profiles
-    const { error } = await getSupabase().auth.signUp({ email, password, options: { data: { full_name: fullName, company } } })
+  async signUp(email: string, password: string, fullName: string, company: string): Promise<SignUpResult> {
+    // 元数据里的姓名 / 公司由数据库触发器 handle_new_user 写入 profiles。
+    // emailRedirectTo 必须是 Supabase Auth → URL Configuration 中允许的站点 URL。
+    const { data, error } = await getSupabase().auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName, company }, emailRedirectTo: authRedirectUrl() },
+    })
+    if (error) throw new Error(error.message)
+    return { status: data.session ? 'signed_in' : 'confirmation_required', email }
+  },
+
+  async resendConfirmation(email: string): Promise<void> {
+    const { error } = await getSupabase().auth.resend({ type: 'signup', email, options: { emailRedirectTo: authRedirectUrl() } })
     if (error) throw new Error(error.message)
   },
 

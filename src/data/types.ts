@@ -11,6 +11,25 @@ export interface Profile {
   plan_expires_at: string | null
 }
 
+export interface AiSettings {
+  base_url: string
+  model: string
+  has_api_key: boolean
+  updated_at: string | null
+}
+
+export interface SaveAiSettingsInput {
+  base_url: string
+  model: string
+  /** null keeps the saved key; an empty string removes it. */
+  api_key: string | null
+}
+
+export interface SignUpResult {
+  status: 'signed_in' | 'confirmation_required'
+  email: string
+}
+
 export function initialsOf(name: string) {
   return name
     .split(/\s+/)
@@ -146,7 +165,7 @@ export interface Supplier {
   verification_status?: 'unverified' | 'verified' | 'rejected'
 }
 
-export type DiscoveryProvider = 'siliconflow' | 'database-fallback' | 'demo'
+export type DiscoveryProvider = 'siliconflow' | 'openai-compatible' | 'database-fallback' | 'demo'
 export interface DiscoveryResponse {
   job_id: string
   results: Supplier[]

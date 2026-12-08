@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './repo'
 import { signOut, useSession } from './session'
 import { supabaseApi } from './supabaseRepo'
-import type { DiscoveryResponse, PlanTier, Profile, Supplier } from './types'
+import type { AiSettings, DiscoveryResponse, PlanTier, Profile, SaveAiSettingsInput, Supplier } from './types'
 
 // ---- 套餐 → 功能放权（后端 RLS 用同一张 plan_features 表再卡一道）----
 export const PLAN_FEATURES: Record<PlanTier, string[]> = {
@@ -48,7 +48,26 @@ interface SignUpInput {
 export const useSignIn = () =>
   useMutation({ mutationFn: (v: { email: string; password: string }) => supabaseApi.signIn(v.email, v.password) })
 export const useSignUp = () => useMutation({ mutationFn: (v: SignUpInput) => supabaseApi.signUp(v.email, v.password, v.full_name, v.company) })
+export const useResendConfirmation = () => useMutation({ mutationFn: (email: string) => supabaseApi.resendConfirmation(email) })
 export const useSignOut = () => useMutation({ mutationFn: () => signOut() })
+
+export function useAiSettings() {
+  const enabled = useSession().status === 'signed-in'
+  return useQuery<AiSettings, Error>({
+    queryKey: ['ai-settings'],
+    queryFn: () => supabaseApi.getAiSettings(),
+    enabled,
+    retry: false,
+  })
+}
+
+export function useSaveAiSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: SaveAiSettingsInput) => supabaseApi.saveAiSettings(input),
+    onSuccess: (settings) => qc.setQueryData(['ai-settings'], settings),
+  })
+}
 
 // ---- 数据查询 ----
 export const useCategories = () =>

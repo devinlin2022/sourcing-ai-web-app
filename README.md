@@ -3,7 +3,7 @@
 面向采购团队的品类管理、供应商发现、Benchmark、RFx 与风险监控工作台。
 
 - 在线系统：<https://devinlin2022.github.io/sourcing-ai-web-app/>
-- 技术栈：Vite + React + TypeScript + Tailwind CSS + TanStack Query + Supabase + SiliconFlow
+- 技术栈：Vite + React + TypeScript + Tailwind CSS + TanStack Query + Supabase + OpenAI-compatible AI（默认 SiliconFlow，可在 Settings 更换）
 - 数据原则：Demo 明确使用模拟数据；正式环境只展示数据库记录和 AI 研究结果，不伪造正式报价、DUNS、营收、员工数或风险评分。
 
 ---
@@ -49,7 +49,7 @@ flowchart LR
    - 选择或补充关键词，例如 `amphoteric surfactant`、`personal care`。
 
 4. **理解结果边界**
-   - 系统通过 Supabase Edge Function 调用 SiliconFlow。
+   - 系统通过 Supabase Edge Function 调用当前用户在 `Settings → AI provider` 配置的 OpenAI-compatible 服务；未配置个人 key 时可使用管理员的服务端默认值。
    - 返回的是相关候选公司及公开研究线索，并统一标记为 `AI · Unverified`。
    - 你需要进一步核验公司身份、产品能力、质量、合规和实际供应区域。
    - 确认研究价值后，点击 `Add to shortlist`，在 Shortlist 中持续跟踪。
@@ -85,7 +85,8 @@ flowchart LR
 | 模块 | 采购人员的操作 | 系统输出 | 使用价值与边界 |
 |---|---|---|---|
 | Global Hub | 搜索品类、供应商或报告；使用快捷入口 | 匹配 Category 或跳转到 Supplier Discovery | 作为统一工作入口，减少在多个模块间寻找功能 |
-| 登录与身份 | 使用 Supabase 账户登录，或进入 Demo | 显示当前账户身份、套餐和真实到期日 | 登录用户与 Demo 严格分离；不足 30 天才显示到期提醒 |
+| 登录与身份 | 注册、确认邮箱、登录，或进入 Demo | 显示当前账户身份、套餐和真实到期日 | 邮件发送验证链接而不是密码；登录用户与 Demo 严格分离 |
+| AI Settings | 右上角用户菜单 → Settings，填写 Base URL、Model、API Key | 当前用户自己的 AI 配置 | 默认 SiliconFlow，可换其他 OpenAI-compatible 服务；key 只写不读 |
 | Category Watch | 查看品类组合、支出、健康度和报告 | 品类列表、行业、年采购额、市场内容 | 公共种子数据与用户自建 Category 按权限组合展示 |
 | Add Category | 输入材料名称、Annual Spend、Industry | 新建一条属于当前用户的 Category | 保存后可立即看到；不会自动创建 Benchmark |
 | Category Detail | 查看品类预警、新闻、报告和 Benchmark 入口 | 品类工作区 | 将市场信息和内部分析集中到同一上下文 |
@@ -143,19 +144,21 @@ sequenceDiagram
     participant UI as React 前端
     participant DB as Supabase Postgres/RLS
     participant FN as discovery Edge Function
-    participant SF as SiliconFlow
+    participant AI as OpenAI-compatible Provider
 
     U->>UI: 输入材料、公司类型、国家、关键词
     UI->>FN: 携带用户 JWT 提交 Discovery
     FN->>DB: 验证用户身份和 supplier_watch 权限
     DB-->>FN: 返回权限结果
+    FN->>DB: 用 service role 读取当前用户的 AI 配置
+    DB-->>FN: 返回该用户的 key、Base URL 和 Model
     FN->>DB: 创建 running 状态的 Discovery Job
-    FN->>SF: 请求结构化 JSON 候选供应商
-    SF-->>FN: 返回候选公司研究线索
+    FN->>AI: 请求结构化 JSON 候选供应商
+    AI-->>FN: 返回候选公司研究线索
     FN->>FN: 清洗名称、网站、地点和 NAICS<br/>不生成未知财务或风险字段
-    FN->>DB: 以 created_by = 当前用户保存候选<br/>source = siliconflow<br/>verification_status = unverified
+    FN->>DB: 以 created_by = 当前用户保存候选<br/>verification_status = unverified
     FN->>DB: 保存 Job 结构化结果和完成状态
-    FN-->>UI: provider = siliconflow + 候选列表
+    FN-->>UI: 实际 provider 标识 + 候选列表
     UI-->>U: 展示 AI · Unverified 结果
     U->>UI: 点击 Add to shortlist
     UI->>DB: 写入当前用户的 Shortlist
@@ -206,8 +209,10 @@ flowchart LR
 |---|---|---|
 | 身份 | Demo User / Sample Company | Supabase Auth 真实账户 |
 | 修改存储 | 浏览器 localStorage | Supabase Postgres，受 RLS 保护 |
-| Category | 公共模拟数据 + 本机自建记录 | 公共种子数据 + 当前用户记录 |
-| Supplier Discovery | 本地匹配并标记 Demo | SiliconFlow；失败时明确标记数据库兜底 |
+| Category | 4 个内置品类（Corn、CAPB、Fatty Acids、Palm Kernel Oil）+ 本机自建记录 | 公共种子数据 + 当前用户记录 |
+| Total Spend | 内置合计 `$5.0m`，新建后按可见行动态增加 | 按公共种子数据和当前用户 Category 动态求和 |
+| Supplier Discovery | 本地匹配并标记 Demo | 当前用户的 OpenAI-compatible provider；失败时明确标记数据库兜底 |
+| AI Settings | 不采集、不保存 key | 当前用户独立配置；浏览器只能读取 `has_api_key` |
 | AI 供应商 | 模拟候选 | 当前用户所有、Unverified |
 | Corn 成本拆解 | 完整、明确标注 illustrative | 不自动注入模拟报价 |
 | 无报价 Category | 提示 Corn 才有完整示例 | `Under development · 敬请期待` |
@@ -227,7 +232,7 @@ flowchart LR
 | 图标 | Lucide React | 统一线性图标 |
 | 后端 | Supabase Auth + Postgres | 登录、业务数据、用户隔离 |
 | 数据安全 | Postgres RLS + `has_feature()` | 用户所有权和套餐功能权限 |
-| AI 服务 | Supabase Edge Functions + SiliconFlow | Abi 和 Supplier Discovery 服务端代理 |
+| AI 服务 | Supabase Edge Functions + OpenAI-compatible API | Abi 和 Supplier Discovery 服务端代理；默认 SiliconFlow，可按用户更换 |
 | 部署 | GitHub Pages，`main /(root)` | 静态 SPA 托管，支持深链接 404 fallback |
 | 测试 | TypeScript、Vite build、Headless Chrome CDP | 构建检查和真实浏览器回归 |
 
@@ -242,18 +247,22 @@ flowchart TB
     subgraph Supabase["Supabase"]
         AUTH["Auth"]
         DB["Postgres + RLS"]
+        SETTINGS["user_ai_settings<br/>仅服务端可读 key"]
         ABI["swift-responder<br/>Abi Edge Function"]
         DIS["discovery<br/>Discovery Edge Function"]
     end
-    SF["SiliconFlow API"]
+    AI["OpenAI-compatible API<br/>默认 SiliconFlow"]
 
     SPA -->|已登录| AUTH
     SPA -->|业务数据| DB
+    SPA -->|安全 RPC：保存 key<br/>只返回 has_api_key| SETTINGS
     SPA -->|JWT + 问题| ABI
     SPA -->|JWT + 搜索条件| DIS
     SPA -->|Demo| LS
-    ABI --> SF
-    DIS --> SF
+    SETTINGS -->|仅 service role 读取| ABI
+    SETTINGS -->|仅 service role 读取| DIS
+    ABI --> AI
+    DIS --> AI
     ABI --> DB
     DIS --> DB
 ```
@@ -265,11 +274,11 @@ flowchart TB
 - Node.js 22 LTS（推荐；测试脚本使用 Node 内置 WebSocket）
 - npm 10 或兼容版本
 - 一个 Supabase 项目
-- 如需 AI：SiliconFlow API Key
+- 如需 AI：任一 OpenAI-compatible provider 的 API Key（默认 Base URL 为 SiliconFlow）
 - 如需部署：GitHub 仓库和 GitHub Pages
 - 浏览器回归测试：本机 Chrome，或通过 `CHROME_PATH` 指定 Chrome 路径
 
-不要在仓库中保存 Supabase `service_role` key、SiliconFlow key、账户密码或访问令牌。
+不要在仓库中保存 Supabase `service_role` key、任何 AI provider key、账户密码或访问令牌。个人 key 应在应用的 `Settings` 中提交，服务端共享 key 只应放在 Edge Function Secrets。
 
 ---
 
@@ -316,7 +325,7 @@ supabase/00_all_in_one.sql
 
 这份脚本统一包含：
 
-- 枚举、19 张业务表、索引、触发器
+- 枚举、19 张业务表 + 1 张服务端专用 AI 设置表、索引、触发器
 - 用户注册自动建档与套餐保护
 - `has_feature()` 套餐功能检查
 - Category、Supplier、Benchmark、Discovery、Shortlist、RFx、Thought Leadership
@@ -324,14 +333,17 @@ supabase/00_all_in_one.sql
 - 完整 RLS 和 authenticated grants
 - 套餐功能映射和公共示例种子数据
 - 本次 Profile、私有数据写入和公共数据读取策略修复
+- `user_ai_settings` 及两个安全 RPC：key 对 `anon` / `authenticated` 无表级读、写权限
 
 脚本采用事务和 `IF NOT EXISTS` / `ON CONFLICT` / `NOT EXISTS` 等方式，**不 DROP 业务表、不清空用户数据，可重复执行**。供应商竞品种子也会跳过已有记录。
 
-当前项目若已经完成初始化，只需要增量修复时，也可以执行：
+当前项目若已经完成初始化，只需增加本次个人 AI Settings 时，执行：
 
 ```text
-supabase/04_ux_upgrade.sql
+supabase/05_ai_settings.sql
 ```
+
+旧项目若仍缺少此前的 Profile、Shortlist、RFx 等修复，先执行 `supabase/04_ux_upgrade.sql`，再执行 `05_ai_settings.sql`。
 
 不要对已有正式数据重复执行旧的 `01_schema.sql`，因为旧文件包含演示环境初始化用的 DROP 语句。
 
@@ -353,33 +365,68 @@ where email = 'user@example.com';
 
 普通登录用户不能通过 API 自行升级套餐或修改到期日。
 
+### 注册、邮箱确认与 Redirect URL
+
+1. 在 `Authentication → Sign In / Providers → Email` 启用 Email provider。普通自助注册建议保持 **Confirm email** 开启，密码最小长度建议保持 **6**。
+2. 在 `Authentication → URL Configuration` 设置：
+   - Site URL：`https://devinlin2022.github.io/sourcing-ai-web-app/`
+   - Redirect URLs：加入上述完整站点 URL；本地开发另加 `http://localhost:5173/**`。
+3. 注册邮件包含的是**邮箱验证链接，不是初始密码**。用户点击链接后，使用注册时自己设置的密码登录。应用也支持在未确认登录失败时重新发送链接。
+4. Supabase 默认邮件发送有频率限制。正式使用请在 `Authentication → Settings → SMTP` 配置自己的 SMTP，并检查垃圾邮件目录；频繁触发限流不会改善送达。
+5. 关闭 Confirm email 时，`signUp` 会直接返回会话，应用会立即进入工作区；开启时则明确提示检查验证邮件，两种状态均已处理。
+
+### 创建指定演示账户 `demo@163.com` / `demo`
+
+当前 Supabase 项目实际返回过 `Password should be at least 6 characters.`，所以四字符密码会被服务端拒绝，前端无法绕过。若确需这个弱密码 Demo 账户，建议只通过管理员手工创建，不降低普通注册的安全要求：
+
+1. 临时把 `Authentication → Sign In / Providers → Email → Minimum password length` 调为 **4**。
+2. 打开 `Authentication → Users → Add user → Create new user`。
+3. Email 填 `demo@163.com`，Password 填 `demo`，勾选 **Auto Confirm User**，创建用户。
+4. 创建后立即把最小密码长度恢复为 **6** 或更高。已有用户不会被强制改密，但新注册会重新执行更安全的策略。
+5. 因为管理员已自动确认邮箱，该账户不需要收到邮件即可登录。请不要把这个账户用于任何真实采购数据，并为其保留 Trial 套餐。
+
 ---
 
-## 11. 部署 Edge Functions 和 AI 密钥
+## 11. 部署 Edge Functions 与配置 AI
 
-需要两个函数，均启用 **JWT verification**：
+先执行 `supabase/05_ai_settings.sql`（或最新整合 SQL），再部署两个函数，均启用 **JWT verification**：
 
 | 函数名 | 代码 | 用途 |
 |---|---|---|
 | `swift-responder` | `supabase/build/abi.bundle.js` | Abi 对话和 RFx 起草 |
-| `discovery` | `supabase/build/discovery.bundle.js` | SiliconFlow Supplier Discovery |
+| `discovery` | `supabase/build/discovery.bundle.js` | 可配置 provider 的 Supplier Discovery |
 
-在 Supabase 项目 Secrets 中设置：
+### 推荐：每个用户在应用内配置
+
+登录后打开 **右上角用户菜单 → Settings → AI provider**：
+
+- Base URL 默认 `https://api.siliconflow.cn/v1`，也可填写完整 `/chat/completions` 地址。
+- Model 默认 `deepseek-ai/DeepSeek-V4.1-Flash`，可改成 provider 实际支持的模型。
+- API Key 留空表示保留旧 key；输入新 key 表示替换；`Remove my key` 表示删除个人 key。
+- 可以换用其他公网 HTTPS、OpenAI-compatible 服务，不锁定 SiliconFlow。为防止密钥被转发到不安全目标，服务端拒绝 HTTP、localhost 和常见私网地址。
+
+浏览器只调用安全 RPC，并只收到 Base URL、Model、`has_api_key` 和更新时间。`user_ai_settings` 表没有给 `anon` 或 `authenticated` 任何直接 SELECT/INSERT/UPDATE/DELETE 权限；Edge Function 验证 JWT 后，才用服务端 `service_role` 读取当前用户的 key。数据库管理员和持有 service role 的人仍是受信任边界，请勿把 service role 放进前端或 GitHub。
+
+### 可选：管理员配置工作区共享默认值
+
+如果希望未保存个人 key 的用户也能使用 AI，可在 Supabase 项目 Secrets 中设置以下占位配置（请填写自己的值，不要提交到仓库）：
 
 ```text
-ABI_API_KEY=your-siliconflow-key
-ABI_API_URL=https://api.siliconflow.cn/v1/chat/completions
+ABI_API_KEY=your-server-side-key
+ABI_API_URL=https://api.siliconflow.cn/v1
 ABI_MODEL=deepseek-ai/DeepSeek-V4.1-Flash
 ABI_ENABLE_THINKING=false
 ```
 
-也可以重新打包函数：
+个人 key 存在时优先使用个人完整配置；不存在时才使用工作区默认值。**工作区 key 永远不会发送到用户自定义的 Base URL**，避免管理员密钥被导向用户控制的站点。
+
+重新打包函数：
 
 ```bash
 node supabase/deploy-functions.mjs --bundle-only
 ```
 
-如果提供 Supabase Management Access Token，可使用 `supabase/deploy-functions.mjs` 自动部署；不要把 token 写入仓库。
+如果提供 Supabase Management Access Token，可使用 `node supabase/deploy-functions.mjs` 自动部署；不要把 token 写入仓库。也可把两个 bundle 分别粘贴到 Dashboard 的对应函数并部署。
 
 未携带 JWT 调用函数返回 **401** 通常表示函数已部署且鉴权生效；**404** 才表示函数不存在或名称不匹配。
 
@@ -448,7 +495,18 @@ SCREENSHOT_PATH=./shots/corn-cost-breakdown.png \
 node scripts/e2e-demo.mjs
 ```
 
-脚本覆盖：Demo 无伪造到期提醒、三个 Products 导航、Category 创建、Corn 七项成本拆解、Benchmark 得分与答案持久化、运行时异常。
+脚本覆盖：Demo 无伪造到期提醒、三个 Products 导航、4 个内置 Category 与 `$5.0m` 初始 Spend、新建后 `$7.5m` 联动、Corn 七项成本拆解、Benchmark 得分与答案持久化、运行时异常。
+
+正式账户 UI 回归（凭据只从环境变量读取，不会写入仓库）：
+
+```bash
+TEST_EMAIL=your-test-account@example.com \
+TEST_PASSWORD=your-test-password \
+APP_URL=https://devinlin2022.github.io/sourcing-ai-web-app \
+node scripts/e2e-production.mjs
+```
+
+该脚本以真实 UI 新增一笔 `$2.5m` QA Category，核验列表 Spend 和 Category 数量精确增加、数据库行确实持久化，然后删除这条 QA Category。它还会保存不含新 key 的 AI 设置，检查安全 RPC 不返回 `api_key` 字段，并确认 authenticated 直接读取密钥表会被拒绝。运行前需先执行 `05_ai_settings.sql` 并部署最新函数。
 
 ---
 
@@ -456,7 +514,7 @@ node scripts/e2e-demo.mjs
 
 ```text
 src/
-  app/                    登录、Shell、路由、Abi 面板
+  app/                    登录、Shell、路由、Abi 面板、个人 AI Settings
   data/                   类型、Demo/Supabase 数据适配、Query hooks
   features/
     home/                 Global Hub
@@ -466,12 +524,14 @@ src/
   shared/                 通用 UI 和工具
 supabase/
   00_all_in_one.sql       推荐的完整、可重复执行安装脚本
-  04_ux_upgrade.sql       当前项目的非破坏式增量升级
-  functions/              Abi 和 Discovery 源代码
+  04_ux_upgrade.sql       此前业务表和 RLS 的非破坏式增量升级
+  05_ai_settings.sql      个人 AI 设置、只写 key RPC 与权限撤销
+  functions/              Abi、Discovery 和服务端 AI 配置解析
   build/                  可粘贴到 Dashboard 的函数 bundle
   generate-seed.mjs       种子与整合 SQL 生成器
 scripts/
-  e2e-demo.mjs            Headless Chrome 回归
+  e2e-demo.mjs            Demo Headless Chrome 回归
+  e2e-production.mjs      正式账户 Spend、Settings 与密钥权限回归
   prepare-source.mjs      恢复 Vite 源 index
   postbuild.mjs           生成 404.html 和 .nojekyll
 ```
@@ -486,7 +546,8 @@ scripts/
 - 用户 Category、AI Supplier、Discovery Job、Benchmark、Shortlist、RFx 和报价均绑定当前用户。
 - 用户只能读取和操作自己的私有记录。
 - 套餐和到期日由管理员控制。
-- SiliconFlow key 只存在 Edge Function Secrets。
+- 个人 AI key 只能通过安全 RPC 写入服务端专用表；浏览器、其他登录用户和匿名角色不能直接读取该表，RPC 永不返回完整 key。
+- 可选工作区共享 AI key 只存在 Edge Function Secrets，并且不会转发到用户自定义 endpoint。
 - AI 候选统一为 `unverified`，不会自动进入公共供应商库。
 - 正式环境没有核验报价时明确显示开发中，不插入看似真实的数字。
 
@@ -506,11 +567,20 @@ scripts/
 
 执行最新迁移。它恢复本人 SELECT/INSERT/UPDATE 策略，同时限制用户只能创建 Trial 档案，不能自助升级。
 
+### 注册后没有收到密码，或无法登录
+
+Supabase 不会通过邮件发送你设置的密码。注册邮件只包含验证链接；点击后使用注册时创建的密码登录。检查垃圾邮件、Redirect URL 和 SMTP 配置，必要时在登录页点击 `Resend confirmation link`。四字符 `demo` 被当前项目的六字符密码策略拒绝，需按第 10 节的管理员流程创建自动确认账户。
+
+### Settings 提示 AI settings storage is not installed
+
+在 SQL Editor 执行 `supabase/05_ai_settings.sql`，或执行最新 `00_all_in_one.sql`。随后部署最新两个 Edge Function bundle，再刷新页面。不要把 key 临时写进 `.env.production`、浏览器 localStorage 或 README 来绕过。
+
 ### Discovery 返回 401、403 或 502
 
 - 401：未登录或 JWT 失效，重新登录。
 - 403：套餐不包含 Supplier Watch，或 Profile/到期日异常。
-- 502：查看 Discovery Job 的 `error_message` 和 Edge Function 日志，检查 SiliconFlow 密钥、模型名和上游响应。
+- 400 / `ai_not_configured`：在 Settings 添加个人 key，或由管理员配置服务端默认 key。
+- 502：查看 Discovery Job 的 `error_message` 和 Edge Function 日志，检查当前 provider 的密钥、Base URL、模型名和上游响应。
 
 ### 为什么 AI 供应商没有 DUNS、营收或风险分
 

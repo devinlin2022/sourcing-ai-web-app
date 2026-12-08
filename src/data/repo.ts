@@ -96,8 +96,13 @@ const benchKey = 'sourcing-ai:benchmarks'
 const categoryKey = 'sourcing-ai:custom-categories'
 const benchAnswersKey = 'sourcing-ai:benchmark-answers'
 
+export const DEMO_CATEGORY_SLUGS = ['corn', 'cocamidopropyl-betaine-capb', 'fatty-acids', 'palm-kernel-oil'] as const
+
 function allMockCategories() {
-  return [...load<CategoryRow[]>(categoryKey, []), ...MOCK_CATEGORIES]
+  // Demo is a deliberately small guided portfolio. User-created local records
+  // remain visible and participate in the same dynamic Spend calculation.
+  const builtIn = MOCK_CATEGORIES.filter((category) => DEMO_CATEGORY_SLUGS.includes(category.slug as typeof DEMO_CATEGORY_SLUGS[number]))
+  return [...load<CategoryRow[]>(categoryKey, []), ...builtIn]
 }
 
 
@@ -253,7 +258,7 @@ const supabaseApiAdapter: Api = {
   async runDiscovery(req) {
     try {
       const { job_id, results, provider } = await supabaseApi.runDiscovery(req)
-      return { job_id, results, minutes: 0, provider: provider ?? 'siliconflow' }
+      return { job_id, results, minutes: 0, provider: provider ?? 'openai-compatible' }
     } catch (error) {
       // 只有明确标注时才使用数据库兜底，绝不把本地结果伪装成 SiliconFlow AI 结果。
       const results = await supabaseApi.searchSuppliers(req)

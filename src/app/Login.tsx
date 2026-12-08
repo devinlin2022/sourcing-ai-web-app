@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, Building2, CheckCircle2, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react'
 import { enterDemo } from '@/data/session'
-import { useSignIn, useSignUp } from '@/data/hooks'
+import { useResendConfirmation, useSignIn, useSignUp } from '@/data/hooks'
 
 // 左侧品牌区的卖点
 const HIGHLIGHTS = [
@@ -26,6 +26,16 @@ function Brand({ light }: { light?: boolean }) {
   )
 }
 
+function friendlyAuthError(error: Error): string {
+  const message = error.message
+  if (/invalid login credentials/i.test(message)) return 'Email or password is incorrect. If you just registered, confirm your email before signing in.'
+  if (/email not confirmed/i.test(message)) return 'Your email is not confirmed yet. Open the verification link or resend it below.'
+  if (/signups not allowed|signups disabled/i.test(message)) return 'Email sign-up is disabled. In Supabase, enable Authentication → Sign In / Providers → Email, or ask your administrator to create the account.'
+  if (/password should be at least/i.test(message)) return `${message} The workspace administrator can review the minimum under Supabase Authentication → Sign In / Providers → Email → Password.`
+  if (/rate limit/i.test(message)) return 'Too many email attempts. Wait before retrying, and configure a custom SMTP sender for reliable delivery.'
+  return message
+}
+
 export function Login() {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
@@ -36,6 +46,7 @@ export function Login() {
   const [notice, setNotice] = useState<string | null>(null)
   const signIn = useSignIn()
   const signUp = useSignUp()
+  const resend = useResendConfirmation()
   const mutation = mode === 'signin' ? signIn : signUp
   const busy = mutation.isPending
 
@@ -43,18 +54,30 @@ export function Login() {
     e.preventDefault()
     setNotice(null)
     if (mode === 'signin') {
-      signIn.mutate({ email, password })
+      signIn.mutate({ email: email.trim(), password })
     } else {
       signUp.mutate(
-        { email, password, full_name: fullName, company },
-        { onSuccess: () => setNotice(`We sent a confirmation link to ${email}. Open it, then sign in.`) },
+        { email: email.trim(), password, full_name: fullName, company },
+        {
+          onSuccess: (result) => {
+            if (result.status === 'confirmation_required') {
+              setNotice(`If this email is available, a confirmation link has been sent to ${result.email}. Check your inbox and spam folder. The email contains a verification link, not a password. After confirming, sign in with the password you just created.`)
+            }
+          },
+        },
       )
     }
   }
   const switchMode = () => {
     setMode(mode === 'signin' ? 'signup' : 'signin')
     setNotice(null)
+    signIn.reset()
+    signUp.reset()
+    resend.reset()
   }
+
+  const emailNotConfirmed = mode === 'signin' && signIn.isError && /email not confirmed/i.test(signIn.error.message)
+  const errorMessage = mutation.isError ? friendlyAuthError(mutation.error as Error) : null
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
@@ -126,8 +149,17 @@ export function Login() {
                   </button>
                 }
               />
-              {mutation.isError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{(mutation.error as Error).message}</p>}
-              {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
+              {mode === 'signup' && <p className="-mt-2 text-xs leading-5 text-muted">Use at least 6 characters. You will keep this password; Supabase does not send it by email.</p>}
+              {errorMessage && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm leading-5 text-red-600">{errorMessage}</p>}
+              {emailNotConfirmed && (
+                <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <button type="button" disabled={resend.isPending || !email.trim()} onClick={() => resend.mutate(email.trim(), { onSuccess: () => setNotice(`A new confirmation link was requested for ${email.trim()}. Check your inbox and spam folder.`) })} className="font-medium text-brand hover:underline disabled:opacity-60">
+                    {resend.isPending ? 'Requesting a new link…' : 'Resend confirmation link'}
+                  </button>
+                  {resend.isError && <p className="mt-1 text-xs text-red-700">{friendlyAuthError(resend.error)}</p>}
+                </div>
+              )}
+              {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm leading-5 text-emerald-700">{notice}</p>}
               <button
                 type="submit"
                 disabled={busy}

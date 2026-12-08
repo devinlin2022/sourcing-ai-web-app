@@ -97,7 +97,9 @@ export const MOCK_CATEGORIES: CategoryRow[] = [
   baseCategory('zeolites', 'Zeolites', '325998', '11191605', 0.5, 3, { benchmark_count: 'Continue Benchmark' }),
 ]
 
-export const MOCK_TOTAL_SPEND = 109.7
+// Corn $2.0m + CAPB $1.0m + Fatty Acids $1.0m + Palm Kernel Oil $1.0m.
+// The repository still calculates this dynamically after local Demo additions.
+export const MOCK_TOTAL_SPEND = 5.0
 
 const cornAdvisories: Advisory[] = [
   {
