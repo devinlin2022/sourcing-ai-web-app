@@ -90,6 +90,8 @@ export interface NewCategoryInput {
   industry: string
 }
 
+export type UpdateCategoryInput = NewCategoryInput
+
 export interface Advisory {
   id: string
   category_id: string

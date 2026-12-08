@@ -136,6 +136,29 @@ try {
   if (Number(createdRows[0].spend) !== 2.5) throw new Error(`Expected persisted spend 2.5, received ${createdRows[0].spend}`)
   console.log(`PASS: production UI increased Spend $${beforeSpend.toFixed(1)}m → $${expectedSpend}m and count ${beforeCount} → ${afterCount}`)
 
+  const editedSpend = 1_500_000
+  const editedName = `${categoryName} Edited`
+  const editedExpected = (beforeSpend + editedSpend / 1_000_000).toFixed(1)
+  await evaluate(`(() => { const el = [...document.querySelectorAll('button[aria-label]')].find((node) => node.getAttribute('aria-label').includes(${JSON.stringify(`Actions for ${categoryName}`)})); if (!el) return false; el.click(); return true; })()`)
+  await waitFor('Boolean(document.querySelector("[role=menu]"))', 'production category actions menu')
+  await clickText('[role=menuitem]', 'Edit')
+  await waitFor('Boolean(document.querySelector("[role=dialog]"))', 'production edit dialog')
+  await setInput('[role=dialog] input', editedName, 0)
+  await setInput('[role=dialog] input', String(editedSpend), 1)
+  await setInput('[role=dialog] input', 'QA · Agriculture & Food', 2)
+  await clickText('[role=dialog] button', 'Save changes')
+  await waitFor(`document.querySelector("table").innerText.includes(${JSON.stringify(editedName)}) && document.body.innerText.includes("$${editedExpected}m")`, 'production edit Spend update')
+  console.log(`PASS: production row menu edit updates name/spend and Spend $${expectedSpend}m → $${editedExpected}m`)
+
+  await evaluate(`(() => { const el = [...document.querySelectorAll('button[aria-label]')].find((node) => node.getAttribute('aria-label').includes(${JSON.stringify(`Actions for ${editedName}`)})); if (!el) return false; el.click(); return true; })()`)
+  await waitFor('Boolean(document.querySelector("[role=menu]"))', 'production edited actions menu')
+  await clickText('[role=menuitem]', 'Delete')
+  await waitFor('Boolean(document.querySelector("[role=dialog]"))', 'production delete dialog')
+  await clickText('[role=dialog] button', 'Delete category')
+  await waitFor(`document.body.innerText.includes("$${beforeSpend.toFixed(1)}m") && !document.querySelector("table").innerText.includes(${JSON.stringify(editedName)})`, 'production delete restores Spend')
+  createdId = null
+  console.log(`PASS: production row menu delete removes the category and restores Spend to $${beforeSpend.toFixed(1)}m`)
+
   await evaluate('document.querySelector("button[aria-label=\\"User menu\\"]").click()')
   await clickText('a', 'Settings')
   await waitFor('document.body.innerText.includes("AI provider") && document.body.innerText.includes("Key protection")', 'Settings page')

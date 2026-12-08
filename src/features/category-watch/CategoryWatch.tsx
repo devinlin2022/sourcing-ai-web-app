@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowUpRight,
@@ -12,29 +12,35 @@ import {
   Gauge as GaugeIcon,
   Layers,
   Lock,
+  Pencil,
   Plus,
   EllipsisVertical,
+  Trash2,
   TrendingDown,
   TrendingUp,
   Wrench,
   Users,
 } from 'lucide-react'
-import { useAdvisories, useCategories, useCategory, useFeature, useReports, useTotalSpend, useUi } from '@/data/hooks'
+import { useAdvisories, useCategories, useCategory, useDeleteCategory, useFeature, useReports, useTotalSpend, useUi } from '@/data/hooks'
 import type { CategoryRow } from '@/data/types'
 import { cn, money, prettyDate } from '@/shared/lib'
 import { Button, Card, DataTable, Divider, EmptyState, Gauge, HBar, Pill, SearchBox, type Col, ViewAll } from '@/shared/ui'
 import { ModuleBar } from '@/shared/ModuleBar'
-import { AddCategoryModal } from './AddCategoryModal'
+import { CategoryFormModal } from './AddCategoryModal'
 
 /* =============================== 品类列表 =============================== */
 export function CategoryList() {
   const { data: categories = [] } = useCategories()
   const { data: totalSpend } = useTotalSpend()
+  const remove = useDeleteCategory()
   const [pageSize, setPageSize] = useState(10)
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [addOpen, setAddOpen] = useState(false)
+  const [editing, setEditing] = useState<CategoryRow | null>(null)
   const [created, setCreated] = useState<CategoryRow | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<CategoryRow | null>(null)
 
   const filtered = categories.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()))
   const size = pageSize === 0 ? filtered.length || 1 : pageSize
@@ -46,7 +52,7 @@ export function CategoryList() {
     { key: 'spend', header: 'Spend', render: (r) => <span className="tnum">{money(r.spend)}</span>, sortValue: (r) => r.spend },
     { key: 'bench', header: 'Benchmarks', render: (r) => (r.benchmark_count ? <Link to={`/category-watch/${r.slug}#benchmarking`} className="font-medium text-link hover:underline">{r.benchmark_count}</Link> : <Link to={`/category-watch/${r.slug}/benchmark/cost-optimization`} className="whitespace-nowrap font-medium text-link hover:underline">Start benchmark</Link>) },
     { key: 'reports', header: 'Reports', render: (r) => <Link to={`/category-watch/${r.slug}#reports`} className="tnum hover:underline">{r.report_count}</Link>, sortValue: (r) => r.report_count },
-    { key: 'more', header: '', render: () => <div className="flex justify-end"><button className="text-muted hover:text-ink"><EllipsisVertical className="size-4" /></button></div>, width: '48px' },
+    { key: 'more', header: '', render: (r) => <CategoryRowMenu category={r} onEdit={() => setEditing(r)} onDelete={() => setConfirmDelete(r)} />, width: '56px' },
   ]
 
   return (
@@ -59,6 +65,13 @@ export function CategoryList() {
             <span><b>{created.name}</b> was added with {money(created.spend)} annual spend. No benchmark was created automatically.</span>
             <Link to={`/category-watch/${created.slug}/benchmark/cost-optimization`} className="ml-auto font-semibold text-emerald-800 hover:underline">Build benchmark →</Link>
             <button onClick={() => setCreated(null)} className="text-emerald-700 hover:text-emerald-950" aria-label="Dismiss">×</button>
+          </div>
+        )}
+        {notice && (
+          <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">
+            <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+            <span>{notice}</span>
+            <button onClick={() => setNotice(null)} className="ml-auto text-emerald-700 hover:text-emerald-950" aria-label="Dismiss">×</button>
           </div>
         )}
         {/* KPI */}
@@ -101,7 +114,104 @@ export function CategoryList() {
           </div>
         </Card>
       </div>
-      <AddCategoryModal open={addOpen} onClose={() => setAddOpen(false)} onCreated={setCreated} />
+      <CategoryFormModal
+        open={addOpen || Boolean(editing)}
+        category={editing}
+        onClose={() => { setAddOpen(false); setEditing(null) }}
+        onSaved={(category) => {
+          if (editing) {
+            setNotice(`${category.name} was updated.`)
+            setEditing(null)
+          } else {
+            setCreated(category)
+            setAddOpen(false)
+          }
+        }}
+      />
+      <DeleteCategoryDialog
+        category={confirmDelete}
+        pending={remove.isPending}
+        error={remove.error?.message ?? null}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => confirmDelete && remove.mutate(confirmDelete.id, {
+          onSuccess: () => {
+            setNotice(`${confirmDelete.name} was deleted.`)
+            setConfirmDelete(null)
+          },
+        })}
+      />
+    </div>
+  )
+}
+
+function CategoryRowMenu({ category, onEdit, onDelete }: { category: CategoryRow; onEdit: () => void; onDelete: () => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const canEdit = Boolean(category.created_by)
+  useEffect(() => {
+    const onDoc = (event: MouseEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [])
+  return (
+    <div ref={ref} className="relative flex justify-end">
+      <button
+        onClick={() => setOpen((value) => !value)}
+        className="rounded-lg p-1 text-muted hover:bg-slate-100 hover:text-ink"
+        aria-label={`Actions for ${category.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <EllipsisVertical className="size-4" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-8 z-50 w-40 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-[0_12px_32px_rgba(15,23,42,0.14)]">
+          <button
+            role="menuitem"
+            disabled={!canEdit}
+            title={canEdit ? 'Edit this category' : 'Sample categories cannot be edited'}
+            onClick={() => { setOpen(false); onEdit() }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-muted"
+          >
+            <Pencil className="size-4" /> Edit
+          </button>
+          <button
+            role="menuitem"
+            disabled={!canEdit}
+            title={canEdit ? 'Delete this category' : 'Sample categories cannot be deleted'}
+            onClick={() => { setOpen(false); onDelete() }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-muted"
+          >
+            <Trash2 className="size-4" /> Delete
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DeleteCategoryDialog({ category, pending, error, onCancel, onConfirm }: { category: CategoryRow | null; pending: boolean; error: string | null; onCancel: () => void; onConfirm: () => void }) {
+  if (!category) return null
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" onMouseDown={(event) => event.target === event.currentTarget && !pending && onCancel()}>
+      <section role="dialog" aria-modal="true" aria-labelledby="delete-category-title" className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)]">
+        <div className="flex items-start gap-3 border-b border-line px-7 py-6">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600"><Trash2 className="size-5" /></span>
+          <div>
+            <h2 id="delete-category-title" className="text-xl font-semibold tracking-tight">Delete category</h2>
+            <p className="mt-1 text-sm text-muted">This removes <b>{category.name}</b> ({money(category.spend)} annual spend) from your workspace. Benchmarks and RFx sessions linked to this category may become unreachable.</p>
+          </div>
+        </div>
+        {error && <p className="mx-7 mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        <div className="flex justify-end gap-2 px-7 py-5">
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>Cancel</Button>
+          <Button type="button" onClick={onConfirm} disabled={pending} className="bg-red-600 hover:bg-red-700">
+            {pending ? 'Deleting…' : 'Delete category'}
+          </Button>
+        </div>
+      </section>
     </div>
   )
 }

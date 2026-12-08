@@ -61,6 +61,20 @@ function aiSettingsError(message: string): Error {
   return new Error(message)
 }
 
+function mapCategoryRow(r: Row): CategoryRow {
+  return {
+    ...r,
+    health: { availability: r.availability, price: r.price, competition: r.competition, risk: r.risk },
+    podcast: {
+      month: r.podcast_month,
+      next_release: r.podcast_next_release,
+      title: 'Category Podcast',
+      subtitle: `${r.name} podcast`,
+      audio_url: r.podcast_audio_url ?? null,
+    },
+  } as CategoryRow
+}
+
 function authRedirectUrl(): string {
   return `${window.location.origin}${import.meta.env.BASE_URL}`
 }
@@ -128,17 +142,7 @@ export const supabaseApi = {
 
   async getCategories(): Promise<CategoryRow[]> {
     const list = await rows(getSupabase().from('categories').select('*').order('name'))
-    return list.map((r) => ({
-      ...r,
-      health: { availability: r.availability, price: r.price, competition: r.competition, risk: r.risk },
-      podcast: {
-        month: r.podcast_month,
-        next_release: r.podcast_next_release,
-        title: 'Category Podcast',
-        subtitle: `${r.name} podcast`,
-        audio_url: r.podcast_audio_url ?? null,
-      },
-    })) as CategoryRow[]
+    return list.map(mapCategoryRow)
   },
 
   async createCategory(input: NewCategoryInput): Promise<CategoryRow> {
@@ -166,11 +170,25 @@ export const supabaseApi = {
         report_count: 0,
       }).select().single(),
     )
-    return {
-      ...created,
-      health: { availability: created.availability, price: created.price, competition: created.competition, risk: created.risk },
-      podcast: { month: '', next_release: '', title: 'Category Podcast', subtitle: `${created.name} podcast`, audio_url: null },
-    } as CategoryRow
+    return mapCategoryRow(created)
+  },
+
+  async updateCategory(id: string, input: NewCategoryInput): Promise<CategoryRow> {
+    const valid = validateCategoryInput(input)
+    const updated = await row(
+      getSupabase()
+        .from('categories')
+        .update({ name: valid.name, industry: valid.industry, annual_spend: valid.annual_spend, spend: valid.annual_spend / 1_000_000 })
+        .eq('id', id)
+        .select()
+        .single(),
+    )
+    return mapCategoryRow(updated)
+  },
+
+  async deleteCategory(id: string): Promise<void> {
+    const { error } = await getSupabase().from('categories').delete().eq('id', id)
+    if (error) throw new Error(error.message)
   },
 
   async getCategory(slug: string): Promise<CategoryRow | null> {

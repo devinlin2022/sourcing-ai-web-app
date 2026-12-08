@@ -109,6 +109,26 @@ try {
   if (!await evaluate('document.body.innerText.includes("Start benchmark")')) throw new Error('New row lacks Start benchmark')
   console.log('PASS: category insertion increases Demo Spend $5.0m → $7.5m and count 4 → 5')
 
+  // Edit and delete the user-created category through the row actions menu.
+  await evaluate(`(() => { const el = [...document.querySelectorAll('button[aria-label]')].find((node) => node.getAttribute('aria-label').includes('Actions for Test Cocoa')); if (!el) return false; el.click(); return true; })()`)
+  await waitFor('Boolean(document.querySelector("[role=menu]"))', 'Test Cocoa actions menu')
+  await clickText('[role=menuitem]', 'Edit')
+  await waitFor('Boolean(document.querySelector("[role=dialog]"))', 'Edit Category dialog')
+  await setInput('[role=dialog] input', 'Test Cocoa Edited', 0)
+  await setInput('[role=dialog] input', '4000000', 1)
+  await setInput('[role=dialog] input', 'QA · Agriculture & Food', 2)
+  await clickText('[role=dialog] button', 'Save changes')
+  await waitFor('document.body.innerText.includes("Test Cocoa Edited") && document.body.innerText.includes("$9.0m") && document.body.innerText.includes("was updated")', 'category edited and Spend updated')
+  console.log('PASS: row menu edit updates name/spend and recalculates Demo Spend $7.5m → $9.0m')
+
+  await evaluate(`(() => { const el = [...document.querySelectorAll('button[aria-label]')].find((node) => node.getAttribute('aria-label').includes('Actions for Test Cocoa Edited')); if (!el) return false; el.click(); return true; })()`)
+  await waitFor('Boolean(document.querySelector("[role=menu]"))', 'edited category actions menu')
+  await clickText('[role=menuitem]', 'Delete')
+  await waitFor('Boolean(document.querySelector("[role=dialog]"))', 'delete confirm dialog')
+  await clickText('[role=dialog] button', 'Delete category')
+  await waitFor('document.body.innerText.includes("$5.0m") && document.body.innerText.includes("was deleted") && !document.querySelector("table").innerText.includes("Test Cocoa Edited")', 'category deleted and Spend restored')
+  console.log('PASS: row menu delete removes the category and restores Demo Spend to $5.0m')
+
   await send('Page.navigate', { url: `${appUrl}/category-watch/corn/benchmark/cost-optimization` })
   await waitFor('document.body.innerText.includes("Supplier quotation cost breakdown")', 'Corn cost breakdown')
   for (const text of ['Cargill', 'ADM', 'Bunge', 'Raw material', 'Freight & logistics', 'Duties & tariffs', 'Overhead & supplier margin']) {

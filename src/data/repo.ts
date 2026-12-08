@@ -45,6 +45,8 @@ export interface Api {
   getProfile(): Promise<Profile>
   getCategories(): Promise<CategoryRow[]>
   createCategory(input: NewCategoryInput): Promise<CategoryRow>
+  updateCategory(id: string, input: NewCategoryInput): Promise<CategoryRow>
+  deleteCategory(id: string): Promise<void>
   getTotalSpend(): Promise<number>
   getCategory(slug: string): Promise<CategoryRow | null>
   getAdvisories(categoryId: string): Promise<Advisory[]>
@@ -101,8 +103,11 @@ export const DEMO_CATEGORY_SLUGS = ['corn', 'cocamidopropyl-betaine-capb', 'fatt
 function allMockCategories() {
   // Demo is a deliberately small guided portfolio. User-created local records
   // remain visible and participate in the same dynamic Spend calculation.
+  // Local custom records are tagged with a demo owner so the UI can offer
+  // edit/delete on them while keeping built-in sample categories read-only.
   const builtIn = MOCK_CATEGORIES.filter((category) => DEMO_CATEGORY_SLUGS.includes(category.slug as typeof DEMO_CATEGORY_SLUGS[number]))
-  return [...load<CategoryRow[]>(categoryKey, []), ...builtIn]
+  const custom = load<CategoryRow[]>(categoryKey, []).map((category) => ({ ...category, created_by: category.created_by ?? 'demo-user' }))
+  return [...custom, ...builtIn]
 }
 
 
@@ -148,9 +153,26 @@ const mockApi: Api = {
       mom_delta: 0,
       yoy_delta: 0,
       podcast: { month: '', next_release: '', title: 'Category Podcast', subtitle: `${valid.name} podcast`, audio_url: null },
+      created_by: 'demo-user',
     }
     save(categoryKey, [category, ...load<CategoryRow[]>(categoryKey, [])])
     return category
+  },
+  async updateCategory(id, input) {
+    const valid = validateCategoryInput(input)
+    const custom = load<CategoryRow[]>(categoryKey, [])
+    const index = custom.findIndex((category) => category.id === id)
+    if (index < 0) throw new Error('Only categories you created can be edited.')
+    const updated: CategoryRow = { ...custom[index], name: valid.name, industry: valid.industry, annual_spend: valid.annual_spend, spend: valid.annual_spend / 1_000_000, created_by: custom[index].created_by ?? 'demo-user' }
+    custom[index] = updated
+    save(categoryKey, custom)
+    return updated
+  },
+  async deleteCategory(id) {
+    const custom = load<CategoryRow[]>(categoryKey, [])
+    const index = custom.findIndex((category) => category.id === id)
+    if (index < 0) throw new Error('Only categories you created can be deleted.')
+    save(categoryKey, custom.filter((category) => category.id !== id))
   },
   async getTotalSpend() {
     return allMockCategories().reduce((sum, category) => sum + category.spend, 0)

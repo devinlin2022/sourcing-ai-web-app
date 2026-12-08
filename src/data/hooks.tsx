@@ -84,6 +84,30 @@ export const useCreateCategory = () => {
   })
 }
 
+export const useUpdateCategory = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof api.updateCategory>[1] }) => api.updateCategory(id, input),
+    onSuccess: (updated) => Promise.all([
+      qc.invalidateQueries({ queryKey: ['categories'] }),
+      qc.invalidateQueries({ queryKey: ['total-spend'] }),
+      qc.setQueryData(['category', updated.slug], updated),
+    ]),
+  })
+}
+
+export const useDeleteCategory = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.deleteCategory(id),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ['categories'] }),
+      qc.invalidateQueries({ queryKey: ['total-spend'] }),
+      qc.invalidateQueries({ predicate: (query) => query.queryKey[0] === 'category' }),
+    ]),
+  })
+}
+
 export const useTotalSpend = () =>
   useQuery({ queryKey: ['total-spend'], queryFn: () => api.getTotalSpend() })
 
