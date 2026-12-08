@@ -4,8 +4,11 @@ import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
 
 // GitHub Pages 的项目站点部署在 https://<user>.github.io/<repo>/ 子路径下。
-// BASE_PATH 由 workflow 自动注入为 /<仓库名>/，本地开发默认 /sourcing-ai/。
-const BASE_PATH = process.env.BASE_PATH || '/sourcing-ai/'
+// 本仓库 devinlin2022/sourcing-ai-web-app 部署在 /sourcing-ai-web-app/ 下。
+// 仅接受以 / 开头且不含空格/盘符的 URL 路径，防止 WorkBuddy shell 注入的
+// 文件系统路径（如 /Users/.../PortableGit/sourcing-ai-web-app/）被当作 base。
+const envBase = process.env.BASE_PATH
+const BASE_PATH = envBase && /^\/[a-z0-9_\-\/]*$/i.test(envBase) ? envBase : '/sourcing-ai-web-app/'
 
 export default defineConfig(({ mode }) => {
   // CI 里未配置的变量会被注入成空字符串，空值会覆盖 .env 文件：这里先清掉
