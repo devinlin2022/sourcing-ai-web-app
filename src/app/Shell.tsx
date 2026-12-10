@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bell, BookOpen, ChevronDown, ChevronRight, CircleHelp, LayoutGrid, LogOut, Package, Search, Settings as SettingsIcon, TriangleAlert, Boxes } from 'lucide-react'
+import { Bell, BookOpen, ChevronDown, ChevronRight, CircleHelp, LayoutGrid, LogOut, Package, Search, Settings as SettingsIcon, TrendingDown, TriangleAlert, Upload, Boxes } from 'lucide-react'
 import { useProfile, useSignOut } from '@/data/hooks'
 import { exitDemo, useSession } from '@/data/session'
 import { supabaseConfigured } from '@/data/supabase'
@@ -9,10 +9,12 @@ import { cn } from '@/shared/lib'
 import { IconBtn } from '@/shared/ui'
 import { AbiFab, AbiPanel } from './Abi'
 import { Login } from './Login'
+import { SpendDataModal } from '@/features/spend-data/SpendDataModal'
 
 const PRODUCTS = [
   { to: '/category-watch', name: 'Category Watch', desc: 'Get visibility of market trends, cost fluctuations and evolving market dynamics to uncover opportunities and risks in your categories.', icon: Boxes },
   { to: '/supplier-watch', name: 'Supplier Watch', desc: 'Discover and evaluate new or alternate suppliers while proactively monitoring and managing risks across your incumbent supply base', icon: Package },
+  { to: '/division-comparison', name: 'Division Comparison', desc: 'Compare suppliers across internal divisions by cost, MOQ, and lead time. Identify leader plants and savings opportunities from your spend data.', icon: TrendingDown },
   { to: '/thought-leadership', name: 'Thought Leadership', desc: 'Stay up to date on latest industry news and trends', icon: BookOpen },
 ]
 
@@ -22,6 +24,7 @@ export function Shell() {
   const { data: profile } = useProfile()
   const status = useSession().status
   const [menuOpen, setMenuOpen] = useState(false)
+  const [spendOpen, setSpendOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => setMenuOpen(false), [pathname])
@@ -82,6 +85,15 @@ export function Shell() {
         {/* 右侧 */}
         <div className="ml-auto flex items-center gap-2">
           {status === 'demo' && <DemoBadge connected={supabaseConfigured} />}
+          <button
+            onClick={() => setSpendOpen(true)}
+            className="flex h-9 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm font-medium text-ink hover:bg-slate-50"
+            aria-label="Upload spend data"
+            title="Download templates and upload your procurement spend data"
+          >
+            <Upload className="size-4" />
+            <span className="hidden sm:inline">Spend data</span>
+          </button>
           <IconBtn aria-label="Search">
             <Search className="size-5" />
           </IconBtn>
@@ -109,6 +121,7 @@ export function Shell() {
       </main>
       <AbiFab />
       <AbiPanel />
+      <SpendDataModal open={spendOpen} onClose={() => setSpendOpen(false)} />
     </div>
   )
 }

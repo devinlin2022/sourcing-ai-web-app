@@ -16,6 +16,10 @@
 flowchart LR
     A["登录系统<br/>或进入 Demo"] --> B["Global Hub<br/>搜索品类、供应商、报告"]
     B --> C["Category Watch<br/>建立和管理采购品类"]
+    B --> S["右上角 Spend Data<br/>下载主题模板并上传 CSV"]
+    S --> P["Division Comparison<br/>比较工厂、供应商、价格、MOQ 和交期"]
+    P --> F
+    P --> H
     C --> D["Benchmark<br/>回答采购现状问题"]
     D --> E["识别成本、库存、MOQ<br/>规格和账期改善机会"]
     E --> F["Supplier Discovery<br/>寻找新供应商或替代供应商"]
@@ -89,16 +93,18 @@ flowchart LR
 | AI Settings | 右上角用户菜单 → Settings，填写 Base URL、Model、API Key | 当前用户自己的 AI 配置 | 默认 SiliconFlow，可换其他 OpenAI-compatible 服务；key 只写不读 |
 | Category Watch | 查看品类组合、支出、健康度和报告 | 品类列表、行业、年采购额、市场内容 | 公共种子数据与用户自建 Category 按权限组合展示 |
 | Add Category | 输入材料名称、Annual Spend、Industry | 新建一条属于当前用户的 Category | 保存后可立即看到；不会自动创建 Benchmark |
+| Spend Data | 右上角上传按钮 → 下载 Cost / MOQ / Supplier 三类 CSV 模板 → 上传填写后的文件 | 浏览器内解析、按材料 + 工厂 + 供应商合并的数据集 | 仅保存在当前浏览器 localStorage；不上传 Supabase 或 AI 服务；单文件最大 4 MB |
+| Division Comparison | 选择材料，按 Division、最高成本、MOQ、Lead Time 筛选和排序 | 跨工厂供应商、单价、MOQ、交期、年采购额、Leader Plant 与价差 | Leader 默认取上传值；未提供时自动选择最低有效单价工厂，FTG 按价差 × 年用量估算 |
 | Category Detail | 查看品类预警、新闻、报告和 Benchmark 入口 | 品类工作区 | 将市场信息和内部分析集中到同一上下文 |
 | Cost Optimization | 回答五组采购问题 | 五个因子得分及组平均分 | 用于发现改善机会，不等同于审计结论或节省承诺 |
 | Risk Mitigation | 回答财务、制裁、AMES、地缘风险问题 | 风险因子得分 | 受套餐功能权限控制 |
 | Category Strategy & Flexibility | 评估合同灵活性和供应商集中度 | 策略灵活性得分 | 帮助识别集中度和合同约束 |
 | Cost Breakdown | 比较供应商报价的成本构成 | 百分比或 USD/MT 成本拆解 | Corn Demo 有完整示例；正式环境无核验报价时显示开发中 |
-| Supplier Discovery | 输入材料、公司类型、国家和关键词 | 最多 8 个结构化 AI 候选 | 是研究线索，不是已认证供应商；必须人工核验 |
+| Supplier Discovery | 输入材料、公司类型、国家和关键词；可结合已上传 Spend Data | 最多 8 个结构化 AI 候选，以及 Sole Source、内部高风险、FTG 优先级和 Incumbent 标识 | 是研究线索，不是已认证供应商；必须人工核验；Spend 匹配仅在浏览器内完成 |
 | Shortlist | 将候选供应商加入清单 | 当前用户的供应商 Shortlist | 支持无 Category 关联的候选，不错误绑定到 Corn |
 | Supplier Risk Monitoring | 查看风险等级、风险因子和供应商明细 | 风险分布与供应商列表 | 当前种子数据用于产品展示，不代表实时风险 feed |
 | Supplier Profile | 查看描述、地点、NAICS、竞品等 | 供应商档案 | AI 候选未提供的字段保持为空，不进行编造 |
-| RFx Questionnaire | 创建问卷、填写答复、评分、更新状态 | 用户私有 RFx 会话和五项评分 | 状态流转不代表系统已经接入邮件发送或供应商门户 |
+| RFx Questionnaire | 创建问卷、填写答复、评分、更新状态；或从 Division Comparison 启动 Spend-data RFx | 用户私有 RFx 会话、五项评分，以及有上传证据支持的目标价、价格区间、MOQ、交期、年用量和交付条款答案 | 预填内容明确标记为内部基准，供应商必须确认；状态流转不代表已接入邮件或供应商门户 |
 | Abi Copilot | 询问工作区问题、请求 RFx 起草 | 基于数据库上下文和模型的回答 | 模型不可用时明确回退；密钥不进入浏览器 |
 | Thought Leadership | 浏览行业文章和趋势内容 | 内容列表与详情入口 | 当前为数据库内容，不宣称实时新闻服务 |
 
@@ -166,11 +172,39 @@ sequenceDiagram
 
 如果 AI 调用失败，系统不会把数据库搜索结果冒充成 AI。只有存在数据库匹配时才显示明确标注的 `database-fallback`。
 
+### Spend Data：三个业务模板，而不是一个超宽表
+
+右上角 **Upload spend data** 提供三个独立模板。模板只包含通用字段定义和明确标记的虚构示例，不包含任何客户原始数据文件内容。
+
+| 模板 | 主要字段 | 支撑功能 |
+|---|---|---|
+| Cost & Pricing Benchmark | 材料、工厂、Division、供应商、单价、订单价、年采购额、年用量、Leader、FTG | 跨工厂价格与节省机会、RFx 价格预填 |
+| MOQ & Delivery Terms | 材料、工厂、Division、供应商、MOQ、计划/标准交期、PO 数量、UOM、Incoterms | Division 筛选、RFx MOQ / 交期 / 交付条款预填 |
+| Supplier & Risk Profile | 材料、工厂、供应商、原产国、供应商数量、风险等级、采购类型 | Sole Source、风险集中、Incumbent 和 Discovery 优先级 |
+
+三个模板都包含 `material_id + plant + vendor_name` 合并键。可以按任意顺序上传；系统逐列补充同一材料/工厂/供应商记录，不用空列覆盖已上传值。也支持常见 ERP/SAP 字段别名和带引号、转义引号、BOM、混合换行的 CSV。
+
+```mermaid
+flowchart LR
+    A["下载一个或多个主题模板"] --> B["在本机填写采购数据"]
+    B --> C["浏览器解析与字段校验"]
+    C --> D["localStorage<br/>仅当前浏览器"]
+    D --> E["Division Comparison<br/>Leader / 价差 / MOQ / 交期"]
+    D --> F["RFx 自动预填<br/>供应商确认前内部基准"]
+    D --> G["Supplier Discovery<br/>Sole Source / 风险 / FTG / Incumbent"]
+```
+
+未上传 `leader_plant` 或 `leader_price_usd` 时，系统自动以最低有效 `unit_cost_usd` 所在工厂作为 Leader Plant；缺少 FTG 字段时，按非负的 `(unit_cost_usd - leader_price) × annual_qty` 估算。上传的 FTG 值优先保留。这里的 FTG 是内部机会估算，不是已承诺节省。
+
+**隐私边界：CSV 不上传 Supabase、Edge Functions 或 AI provider；Supplier Discovery 的材料匹配和 Incumbent 名称比较均在浏览器本地完成。清除浏览器数据会删除这份本机数据，请及时保留自己的原始文件。**
+
 ---
 
 ## 5. RFx Questionnaire 流程
 
-入口：`Category Watch → 某个 Category → Tools → RFx Questionnaire`。
+入口：`Category Watch → 某个 Category → Tools → RFx Questionnaire`；已上传 Spend Data 时，也可从 `Division Comparison → Compare → Launch RFx with pre-filled data` 进入。
+
+后一种方式会实际创建 RFx 会话，而不仅是展示预填卡片。系统按模板问题匹配有证据支持的字段，写入目标价、当前价格区间、MOQ、交期、年用量、现有供应商和 Incoterms 等答案；无数据支持的问题保持空白。每段预填答案均注明 `Internal spend benchmark` 并要求供应商确认，创建后仍可在编辑器中修改和保存。
 
 ```mermaid
 flowchart LR
@@ -209,6 +243,7 @@ flowchart LR
 |---|---|---|
 | 身份 | Demo User / Sample Company | Supabase Auth 真实账户 |
 | 修改存储 | 浏览器 localStorage | Supabase Postgres，受 RLS 保护 |
+| Spend Data 上传 | 浏览器 localStorage，仅当前设备与浏览器 | 同样仅保存在浏览器；不会写入 Supabase Postgres |
 | Category | 4 个内置品类（Corn、CAPB、Fatty Acids、Palm Kernel Oil）+ 本机自建记录 | 公共种子数据 + 当前用户记录 |
 | Total Spend | 内置合计 `$5.0m`，新建后按可见行动态增加 | 按公共种子数据和当前用户 Category 动态求和 |
 | Supplier Discovery | 本地匹配并标记 Demo | 当前用户的 OpenAI-compatible provider；失败时明确标记数据库兜底 |
@@ -242,7 +277,7 @@ flowchart LR
 flowchart TB
     subgraph Browser["采购用户浏览器"]
         SPA["React SPA<br/>GitHub Pages"]
-        LS["Demo localStorage"]
+        LS["Demo + Spend Data localStorage<br/>Spend CSV 不离开浏览器"]
     end
     subgraph Supabase["Supabase"]
         AUTH["Auth"]
@@ -482,10 +517,22 @@ cp -R dist/. .
 npm run build
 ```
 
+先启动生产构建预览：
+
+```bash
+npm run preview -- --host 127.0.0.1 --port 4173
+```
+
 Demo 浏览器回归：
 
 ```bash
-APP_URL=http://127.0.0.1:4173 node scripts/e2e-demo.mjs
+APP_URL=http://127.0.0.1:4173/sourcing-ai-web-app node scripts/e2e-demo.mjs
+```
+
+Spend Data、Division Comparison、RFx 预填与 Discovery 信号回归：
+
+```bash
+APP_URL=http://127.0.0.1:4173/sourcing-ai-web-app node scripts/e2e-spend-data.mjs
 ```
 
 测试线上仓库子路径：
@@ -502,7 +549,9 @@ SCREENSHOT_PATH=./shots/corn-cost-breakdown.png \
 node scripts/e2e-demo.mjs
 ```
 
-脚本覆盖：Demo 无伪造到期提醒、三个 Products 导航、4 个内置 Category 与 `$5.0m` 初始 Spend、新建后 `$7.5m` 联动、Corn 七项成本拆解、Benchmark 得分与答案持久化、运行时异常。
+`e2e-demo.mjs` 覆盖：Demo 无伪造到期提醒、三个 Products 导航、4 个内置 Category 与 `$5.0m` 初始 Spend、新建后 `$7.5m` 联动、编辑/删除与 Spend 重算、Corn 七项成本拆解、Benchmark 得分与答案持久化、运行时异常。
+
+`e2e-spend-data.mjs` 使用完全虚构的材料和供应商，覆盖：首屏不卡 Loading、三类模板下载、三个主题 CSV 依次上传并按合并键合为同一批记录、Leader/FTG 自动推导、Sole Source、Division/成本/MOQ/交期筛选、实际创建并持久化预填 RFx、Discovery 风险与机会信号，以及零运行时异常和零失败网络请求。
 
 正式账户 UI 回归（凭据只从环境变量读取，不会写入仓库）：
 
@@ -527,6 +576,7 @@ src/
     home/                 Global Hub
     category-watch/       Category、Benchmark、Cost Breakdown、RFx
     supplier-watch/       Discovery、Shortlist、风险监控、供应商档案
+    spend-data/           模板上传、Division Comparison、RFx Launcher、Discovery 内部信号
     thought-leadership/   行业内容
   shared/                 通用 UI 和工具
 supabase/
@@ -539,15 +589,17 @@ supabase/
   generate-seed.mjs       种子与整合 SQL 生成器
 scripts/
   e2e-demo.mjs            Demo Headless Chrome 回归
+  e2e-spend-data.mjs      虚构 Spend CSV 上传、比较、RFx 和 Discovery 回归
   e2e-production.mjs      正式账户 Spend、Settings 与密钥权限回归
   prepare-source.mjs      恢复 Vite 源 index
-  postbuild.mjs           生成 404.html 和 .nojekyll
+  postbuild.mjs           生成 404/.nojekyll，并将 dist 编译产物同步到仓库根目录
 ```
 
 ---
 
 ## 15. 安全与数据所有权
 
+- Spend Data CSV 仅在浏览器解析并保存到 localStorage，不进入 Supabase、Edge Functions、日志或 AI 请求；模板与自动化测试只使用虚构示例。
 - 浏览器的 Supabase publishable key 是公开配置，不是服务端秘密。
 - 数据安全依赖 RLS，而不是隐藏 publishable key。
 - 公共种子行使用 `created_by IS NULL`。

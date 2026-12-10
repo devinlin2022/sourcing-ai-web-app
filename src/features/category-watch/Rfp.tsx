@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Check, CircleCheck, FileText, Layers, Send, Sparkles } from 'lucide-react'
+import { Check, CircleCheck, FileSpreadsheet, FileText, Layers, Send, Sparkles } from 'lucide-react'
 import { useCategory, useDraftRfp, useRfpSessions, useRfpTemplates, useSaveRfp } from '@/data/hooks'
+import { getRfxContext } from '@/data/spendData'
 import { DEFAULT_SCORES } from '@/data/repo'
 import type { RfpScores, RfpSession } from '@/data/types'
 import { cn } from '@/shared/lib'
@@ -148,6 +149,7 @@ export function RfpEditor() {
   const draft = useDraftRfp()
   const [draftingId, setDraftingId] = useState<string | null>(null)
   const session = sessions.find((s) => s.id === sessionId)
+  const spendContext = getRfxContext(sessionId ?? '')
   const template = templates.find((t) => t.id === session?.template_id)
   const [section, setSection] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -223,6 +225,24 @@ export function RfpEditor() {
             </div>
           </div>
         </Card>
+
+        {spendContext && (
+          <Card className="border-brand-border bg-brand-soft/20 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-semibold"><FileSpreadsheet className="size-5 text-brand" /> Spend-data pre-fill applied</h2>
+                <p className="mt-1 text-sm text-muted">{spendContext.material_description} · {spendContext.material_id}</p>
+              </div>
+              <Pill tone="violet">{Object.keys(session.answers).length} answer{Object.keys(session.answers).length === 1 ? '' : 's'} drafted</Pill>
+            </div>
+            <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+              <div className="rounded-lg bg-white px-4 py-3"><span className="text-xs text-muted">Target unit price</span><div className="mt-1 font-medium">{spendContext.targetPrice !== null ? `$${spendContext.targetPrice.toFixed(2)}${spendContext.uom ? ` / ${spendContext.uom}` : ''}` : 'Not available'}</div></div>
+              <div className="rounded-lg bg-white px-4 py-3"><span className="text-xs text-muted">MOQ range</span><div className="mt-1 font-medium">{spendContext.moqMin !== null ? `${spendContext.moqMin.toLocaleString()} – ${(spendContext.moqMax ?? spendContext.moqMin).toLocaleString()} ${spendContext.uom ?? ''}` : 'Not available'}</div></div>
+              <div className="rounded-lg bg-white px-4 py-3"><span className="text-xs text-muted">Lead time range</span><div className="mt-1 font-medium">{spendContext.leadTimeMin !== null ? `${spendContext.leadTimeMin} – ${spendContext.leadTimeMax ?? spendContext.leadTimeMin} days` : 'Not available'}</div></div>
+            </div>
+            <p className="mt-4 text-xs text-muted">Pre-filled text contains internal benchmarks from your uploaded data, not supplier commitments. Review every answer before marking the questionnaire as sent.</p>
+          </Card>
+        )}
 
         <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
           {/* 左：问卷 */}

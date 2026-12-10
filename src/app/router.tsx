@@ -17,6 +17,8 @@ const Shortlist = lazy(() => import('@/features/supplier-watch/SupplierWatch').t
 const SupplierProfile = lazy(() => import('@/features/supplier-watch/SupplierProfile').then((m) => ({ default: m.SupplierProfile })))
 const ThoughtLeadership = lazy(() => import('@/features/thought-leadership/ThoughtLeadership').then((m) => ({ default: m.ThoughtLeadership })))
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
+const DivisionComparison = lazy(() => import('@/features/spend-data/DivisionComparison').then((m) => ({ default: m.DivisionComparison })))
+const RfxLauncher = lazy(() => import('@/features/spend-data/RfxLauncher').then((m) => ({ default: m.RfxLauncher })))
 
 function RouteLoading() {
   return (
@@ -54,6 +56,8 @@ export function AppRoutes() {
 
           <Route path="thought-leadership" element={<ThoughtLeadership />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="division-comparison" element={<DivisionComparison />} />
+          <Route path="rfx/new" element={<RfxLauncher />} />
           <Route path="*" element={<Home />} />
         </Route>
       </Routes>

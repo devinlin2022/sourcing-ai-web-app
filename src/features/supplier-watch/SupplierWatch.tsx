@@ -19,6 +19,8 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { useDiscovery, useRiskOverview, useShortlist, useSuppliers, useAddToShortlist, useCategories, useUi } from '@/data/hooks'
+import { useSpendData } from '@/data/spendHooks'
+import { SpendDiscoveryInsights } from '@/features/spend-data/SpendDiscoveryInsights'
 import type { DiscoveryRequest, RiskBucket, Supplier } from '@/data/types'
 import { cn, money } from '@/shared/lib'
 import { Button, Card, Chip, DataTable, EmptyState, Momentum, SearchBox, SelectBox, Stepper, type Col } from '@/shared/ui'
@@ -304,6 +306,7 @@ export function DiscoveryWizard() {
             </Button>
           </div>
         </Card>
+        <SpendDiscoveryInsights product={product} />
       </div>
     </div>
   )
@@ -315,6 +318,7 @@ export function DiscoveryResults() {
   const add = useAddToShortlist()
   const { data: shortlist = [] } = useShortlist()
   const { data: categories = [] } = useCategories()
+  const { data: spendRows = [] } = useSpendData()
   const [view, setView] = useState<'list' | 'mosaic' | 'map'>('list')
   const [showDetails, setShowDetails] = useState(true)
   if (!discovery) {
@@ -372,12 +376,18 @@ export function DiscoveryResults() {
 
           <div className="mt-4 space-y-4">
             {results.length === 0 && <div className="rounded-xl border border-dashed border-line bg-slate-50 px-6 py-10 text-center"><h3 className="font-semibold">No matching suppliers found</h3><p className="mt-2 text-sm text-muted">Try a broader material name, fewer keyword constraints, or an additional operating country.</p><Link to="/supplier-watch/discovery" className="mt-4 inline-block font-medium text-link hover:underline">Adjust search</Link></div>}
-            {results.map((s) => (
+            {results.map((s) => {
+              const incumbent = spendRows.filter((r) => (r.vendor_name ?? '').trim().toLowerCase() === s.name.trim().toLowerCase())
+              const incumbentDivisions = new Set(incumbent.map((r) => r.division).filter(Boolean))
+              const incumbentRisk = incumbent.some((r) => ['h', 'hh', 'high', 'med_high'].includes((r.risk_level ?? '').toLowerCase()))
+              return (
               <div key={s.id} className="overflow-hidden rounded-xl border border-violet-500">
                 <div className="flex items-center justify-between border-b border-line bg-white px-5 py-3">
                   <div className="flex items-center gap-3">
                     <span className="flex size-6 items-center justify-center text-muted"><Search className="size-4" /></span>
                     <span className="text-lg font-bold">{s.name}</span>
+                    {incumbent.length > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">Incumbent · {incumbentDivisions.size || 1} division{incumbentDivisions.size === 1 ? '' : 's'}</span>}
+                    {incumbentRisk && <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">Elevated internal risk</span>}
                     {(s.source === 'siliconflow' || s.source === 'openai-compatible') && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">AI · Unverified</span>}
                     {s.website && <a className="flex items-center gap-1 text-sm text-link hover:underline" href={`https://${s.website}`} target="_blank" rel="noreferrer">{s.website} <ExternalLink className="size-3.5" /></a>}
                   </div>
@@ -393,6 +403,7 @@ export function DiscoveryResults() {
                   <div>
                     <div className="text-xs text-muted">Company Description</div>
                     <p className="mt-1 line-clamp-2 text-sm">{s.description || 'No description available.'}</p>
+                    {incumbent.length > 0 && <p className="mt-2 text-xs text-emerald-700">Present in {incumbent.length} uploaded plant record{incumbent.length === 1 ? '' : 's'} across {new Set(incumbent.map((r) => r.material_id)).size} material{new Set(incumbent.map((r) => r.material_id)).size === 1 ? '' : 's'}.</p>}
                     <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
                       <div><div className="text-xs text-muted">Year Founded</div>{s.year_founded ?? '-'}</div>
                       <div><div className="text-xs text-muted">Employees</div>{s.employees ?? '-'}</div>
@@ -407,7 +418,8 @@ export function DiscoveryResults() {
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
             {view !== 'list' && <p className="text-sm text-muted italic">{view === 'mosaic' ? 'Topic Mosaic' : 'Feature Map'} view: {results.length} suppliers clustered by similarity — interactive map coming in version 2.</p>}
           </div>
         </Card>
